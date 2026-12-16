@@ -28,15 +28,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside className="sidebar">
       <div>
-        {/* Chess.com Brand Logo */}
-        <div className="sidebar-logo" onClick={() => onSelectNav('play')} title="Chess.com — Buff Variant">
+        {/* ChessBuffer Brand Logo */}
+        <div className="sidebar-logo" onClick={() => onSelectNav('play')} title="ChessBuffer — Biến Thể Buff Cờ Vua">
           <svg width="26" height="26" viewBox="0 0 36 36">
             <path
               d="M18 4c-3.1 0-5.6 2.5-5.6 5.6 0 1.9.9 3.6 2.4 4.6-2.4 1.4-4 4-4 7 0 2.1.8 4 2.1 5.4-3.7 1.3-6.4 4.8-6.9 9.4h24c-.5-4.6-3.2-8.1-6.9-9.4 1.3-1.4 2.1-3.3 2.1-5.4 0-3-1.6-5.6-4-7 1.5-1 2.4-2.7 2.4-4.6C23.6 6.5 21.1 4 18 4z"
               fill="#81b64c"
             />
           </svg>
-          <span className="sidebar-logo-text">Chess.com</span>
+          <span className="sidebar-logo-text">ChessBuffer</span>
         </div>
 
         <nav className="sidebar-nav">

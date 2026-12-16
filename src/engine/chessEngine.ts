@@ -3,12 +3,14 @@ import {
   DEFAULT_GAME_SETTINGS,
   emptyCaptureReq,
   getThreeRandomBuffsForTier,
+  getTierConditionGroups,
   hasBuff,
 } from './buffs';
 import type {
   Board,
   BuffDef,
   BuffId,
+  BuffInstance,
   BuffTier,
   CapturePieceKey,
   Color,
@@ -71,11 +73,26 @@ export function createInitialState(settings: GameSettings = DEFAULT_GAME_SETTING
         ultimate: emptyCaptureReq(),
       },
     },
+    groupProgress: {
+      w: {
+        common: getTierConditionGroups(settings.tierConfig.common).map(() => 0),
+        uncommon: getTierConditionGroups(settings.tierConfig.uncommon).map(() => 0),
+        rare: getTierConditionGroups(settings.tierConfig.rare).map(() => 0),
+        ultimate: getTierConditionGroups(settings.tierConfig.ultimate).map(() => 0),
+      },
+      b: {
+        common: getTierConditionGroups(settings.tierConfig.common).map(() => 0),
+        uncommon: getTierConditionGroups(settings.tierConfig.uncommon).map(() => 0),
+        rare: getTierConditionGroups(settings.tierConfig.rare).map(() => 0),
+        ultimate: getTierConditionGroups(settings.tierConfig.ultimate).map(() => 0),
+      },
+    },
     rerollsLeft: { w: settings.maxRerolls, b: settings.maxRerolls },
     kingCaptured: { w: false, b: false },
     inCheck: { w: false, b: false },
     isCheckmateIgnoreKing: false,
     pawnForwardCaptureActive: false,
+    pawnSprintActive: { w: false, b: false },
     extraTurnPending: false,
     extraTurnNoCapture: false,
     capturedBy: { w: [], b: [] },
@@ -126,7 +143,10 @@ export function countPieces(board: Board, color: Color): number {
 function getPseudoMovesForPiece(
   board: Board,
   pos: Pos,
-  state: Pick<GameState, 'castling' | 'enPassant' | 'buffs' | 'pawnForwardCaptureActive' | 'turn'>,
+  state: Pick<
+    GameState,
+    'castling' | 'enPassant' | 'buffs' | 'pawnForwardCaptureActive' | 'pawnSprintActive' | 'turn'
+  >,
   forAttackCheck = false
 ): Move[] {
   const piece = board[pos.r][pos.c];
@@ -160,9 +180,10 @@ function getPseudoMovesForPiece(
       if (inBounds(r1, pos.c)) {
         if (!board[r1][pos.c]) {
           addMove(r1, pos.c);
-          // Forward 2 (start row OR pawn_sprint buff)
+          // Forward 2 (start row OR active pawn_sprint buff)
           const r2 = pos.r + 2 * dir;
-          const canSprint = pos.r === startRow || hasBuff(playerBuffs, 'pawn_sprint');
+          const canSprint =
+            pos.r === startRow || (state.pawnSprintActive?.[color] && color === state.turn);
           if (canSprint && inBounds(r2, pos.c) && !board[r2][pos.c]) {
             addMove(r2, pos.c, {
               buffTag: pos.r !== startRow ? 'Tốt Thần Tốc' : undefined,
@@ -178,8 +199,8 @@ function getPseudoMovesForPiece(
         }
       }
 
-      // Retreat 1 (pawn_retreat buff)
-      if (hasBuff(playerBuffs, 'pawn_retreat')) {
+      // Retreat 1 (only pawns marked with canRetreat)
+      if (piece.canRetreat) {
         const rb = pos.r - dir;
         if (inBounds(rb, pos.c) && !board[rb][pos.c]) {
           addMove(rb, pos.c, { buffTag: 'Tốt Lùi Bước' });
@@ -263,14 +284,20 @@ function getPseudoMovesForPiece(
 
       while (inBounds(nr, nc)) {
         const target = board[nr][nc];
+        const pierceExtra = pierced
+          ? {
+              buffTag: piece.type === 'b' ? 'Tượng Bóng Tối' : 'Xe Xuyên Phá',
+              usedPierce: true,
+            }
+          : undefined;
         if (!target) {
-          addMove(nr, nc, pierced ? { buffTag: piece.type === 'b' ? 'Tượng Bóng Tối' : 'Xe Xuyên Phá' } : undefined);
+          addMove(nr, nc, pierceExtra);
         } else {
           if (target.color === enemy) {
-            addMove(nr, nc, pierced ? { buffTag: piece.type === 'b' ? 'Tượng Bóng Tối' : 'Xe Xuyên Phá' } : undefined);
+            addMove(nr, nc, pierceExtra);
           }
           // Can we pierce?
-          const canBishopPierce = bishopPierce && !pierced && target.type === 'p';
+          const canBishopPierce = bishopPierce && !pierced && target.color === color;
           const canRookPierce = rookPierce && !pierced && target.type === 'p' && target.color === color;
           if (canBishopPierce || canRookPierce) {
             pierced = true;
@@ -344,7 +371,10 @@ export function isSquareAttacked(
   board: Board,
   target: Pos,
   byColor: Color,
-  state: Pick<GameState, 'castling' | 'enPassant' | 'buffs' | 'pawnForwardCaptureActive' | 'turn'>
+  state: Pick<
+    GameState,
+    'castling' | 'enPassant' | 'buffs' | 'pawnForwardCaptureActive' | 'pawnSprintActive' | 'turn'
+  >
 ): boolean {
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
@@ -547,6 +577,44 @@ function boardHash(board: Board, turn: Color): string {
   );
 }
 
+function decrementBuffUse(
+  buffs: BuffInstance[],
+  defId: BuffId
+): BuffInstance[] {
+  let consumedOne = false;
+  const result: BuffInstance[] = [];
+  for (const b of buffs) {
+    if (!consumedOne && b.defId === defId) {
+      consumedOne = true;
+      if (b.usesLeft === undefined || b.usesLeft <= 1) {
+        continue; // remove buff
+      }
+      result.push({ ...b, usesLeft: b.usesLeft - 1 });
+    } else {
+      result.push(b);
+    }
+  }
+  return result;
+}
+
+function hasQueenFrenzySupport(board: Board, queenPos: Pos, color: Color): boolean {
+  let minorCount = 0;
+  let pawnCount = 0;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = queenPos.r + dr;
+      const nc = queenPos.c + dc;
+      if (!inBounds(nr, nc)) continue;
+      const p = board[nr][nc];
+      if (!p || p.color !== color) continue;
+      if (p.type === 'n' || p.type === 'b') minorCount += 1;
+      else if (p.type === 'p') pawnCount += 1;
+    }
+  }
+  return minorCount >= 1 && pawnCount >= 2;
+}
+
 export function executeMove(
   state: GameState,
   move: Move,
@@ -644,6 +712,31 @@ export function executeMove(
     if (idx !== -1) nextBuffs[defender].splice(idx, 1);
   }
 
+  // Consume limited-use buffs triggered by this move
+  let nextPawnSprintActive = { ...state.pawnSprintActive };
+  const attackerStartRow = attacker === 'w' ? 6 : 1;
+  if (
+    nextPawnSprintActive[attacker] &&
+    finalMove.piece.type === 'p' &&
+    finalMove.from.r !== attackerStartRow &&
+    Math.abs(finalMove.to.r - finalMove.from.r) === 2
+  ) {
+    nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'pawn_sprint');
+    nextPawnSprintActive[attacker] = false;
+  }
+
+  if (finalMove.buffTag === 'Mã Cận Chiến') {
+    nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'knight_step');
+  }
+
+  if (finalMove.usedPierce && capturedPiece) {
+    if (finalMove.piece.type === 'b') {
+      nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'bishop_pierce');
+    } else if (finalMove.piece.type === 'r') {
+      nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'rook_pierce');
+    }
+  }
+
   const nextCapturedBy = {
     w: [...state.capturedBy.w],
     b: [...state.capturedBy.b],
@@ -664,6 +757,20 @@ export function executeMove(
       ultimate: { ...state.tierProgress.b.ultimate },
     },
   };
+  const nextGroupProgress = {
+    w: {
+      common: [...(state.groupProgress?.w.common ?? [])],
+      uncommon: [...(state.groupProgress?.w.uncommon ?? [])],
+      rare: [...(state.groupProgress?.w.rare ?? [])],
+      ultimate: [...(state.groupProgress?.w.ultimate ?? [])],
+    },
+    b: {
+      common: [...(state.groupProgress?.b.common ?? [])],
+      uncommon: [...(state.groupProgress?.b.uncommon ?? [])],
+      rare: [...(state.groupProgress?.b.rare ?? [])],
+      ultimate: [...(state.groupProgress?.b.ultimate ?? [])],
+    },
+  };
   const draftsQueue: NonNullable<GameState['pendingBuffQueue']> = [];
 
   if (capturedPiece) {
@@ -675,22 +782,34 @@ export function executeMove(
     } else if (countPieces(nextBoard, defender) > 0) {
       const capKey = capturedPiece.type as CapturePieceKey;
       const tiers: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
-      const keys: CapturePieceKey[] = ['p', 'n', 'b', 'r', 'q'];
 
       for (const tier of tiers) {
         const cfg = state.settings.tierConfig[tier];
         if (!cfg.enabled || cfg.max <= 0) continue;
-        const hasAnyReq = keys.some((k) => cfg.requirements[k] > 0);
-        if (!hasAnyReq || cfg.requirements[capKey] <= 0) continue;
+        const groups = getTierConditionGroups(cfg);
+        if (groups.length === 0) continue;
 
-        const prog = nextProgress[attacker][tier];
-        prog[capKey] += 1;
+        const gProg = nextGroupProgress[attacker][tier];
+        while (gProg.length < groups.length) gProg.push(0);
 
-        const satisfied = keys.every((k) => prog[k] >= cfg.requirements[k]);
-        if (satisfied) {
-          for (const k of keys) {
-            prog[k] = Math.max(0, prog[k] - cfg.requirements[k]);
+        let updated = false;
+        groups.forEach((g, idx) => {
+          if (g.count > 0 && g.pieces.includes(capKey)) {
+            gProg[idx] += 1;
+            updated = true;
           }
+        });
+        if (!updated) continue;
+
+        const hasPositiveGroup = groups.some((g) => g.count > 0 && g.pieces.length > 0);
+        const satisfied =
+          hasPositiveGroup &&
+          groups.every((g, idx) => g.count <= 0 || gProg[idx] >= g.count);
+
+        if (satisfied) {
+          groups.forEach((g, idx) => {
+            gProg[idx] = Math.max(0, gProg[idx] - g.count);
+          });
           const choices = getThreeRandomBuffsForTier(tier, nextBuffs[attacker]);
           if (choices.length > 0) {
             draftsQueue.push({
@@ -711,7 +830,8 @@ export function executeMove(
   const queenFrenzyTriggered =
     finalMove.piece.type === 'q' &&
     !!capturedPiece &&
-    hasBuff(nextBuffs[attacker], 'queen_frenzy');
+    hasBuff(nextBuffs[attacker], 'queen_frenzy') &&
+    hasQueenFrenzySupport(state.board, finalMove.from, attacker);
   const isExtraTurnTrigger = state.extraTurnPending || queenFrenzyTriggered;
   const nextTurn = isExtraTurnTrigger ? attacker : defender;
   const nextExtraTurnNoCapture = isExtraTurnTrigger;
@@ -733,6 +853,7 @@ export function executeMove(
         enPassant,
         buffs: nextBuffs,
         pawnForwardCaptureActive: false,
+        pawnSprintActive: nextPawnSprintActive,
         turn: nextTurn,
       })
     : false;
@@ -754,7 +875,9 @@ export function executeMove(
     fullMoveNumber: nextFullMove,
     buffs: nextBuffs,
     tierProgress: nextProgress,
+    groupProgress: nextGroupProgress,
     pawnForwardCaptureActive: false,
+    pawnSprintActive: nextPawnSprintActive,
     extraTurnPending: false,
     extraTurnNoCapture: nextExtraTurnNoCapture,
     capturedBy: nextCapturedBy,
@@ -814,6 +937,14 @@ function advanceDraftQueue(state: GameState): GameState {
   };
 }
 
+function createBuffInstance(def: BuffDef): BuffInstance {
+  return {
+    instanceId: nextId('buff'),
+    defId: def.id,
+    ...(def.maxUses !== undefined ? { usesLeft: def.maxUses } : {}),
+  };
+}
+
 export function selectBuffFromDraft(state: GameState, chosen: BuffDef): GameState {
   if (!state.pendingBuffDraft) return state;
   const { color, tier } = state.pendingBuffDraft;
@@ -827,7 +958,7 @@ export function selectBuffFromDraft(state: GameState, chosen: BuffDef): GameStat
       w: [...state.buffs.w],
       b: [...state.buffs.b],
     };
-    nextBuffs[color].push({ instanceId: nextId('buff'), defId: chosen.id });
+    nextBuffs[color].push(createBuffInstance(chosen));
 
     const nextHistory = [...state.history];
     if (nextHistory.length > 0) {
@@ -870,7 +1001,7 @@ export function replaceBuffFromDraft(
   if (replaceInstanceId) {
     const idx = nextBuffs[color].findIndex((b) => b.instanceId === replaceInstanceId);
     if (idx !== -1) {
-      nextBuffs[color][idx] = { instanceId: nextId('buff'), defId: selectedNewBuff.id };
+      nextBuffs[color][idx] = createBuffInstance(selectedNewBuff);
     }
   }
 
@@ -994,14 +1125,13 @@ export function activateFreeBuff(
   defId: BuffId
 ): GameState {
   const color = state.turn;
-  const nextBuffs = consumeBuffInstance(state, color, instanceId);
   const buffName = BUFF_CATALOG[defId].name;
 
-  if (defId === 'pawn_forward_capture') {
+  if (defId === 'pawn_sprint') {
+    if (state.pawnSprintActive[color]) return state;
     return {
       ...state,
-      buffs: nextBuffs,
-      pawnForwardCaptureActive: true,
+      pawnSprintActive: { ...state.pawnSprintActive, [color]: true },
       history: [
         ...state.history,
         {
@@ -1015,6 +1145,8 @@ export function activateFreeBuff(
       ],
     };
   }
+
+  const nextBuffs = consumeBuffInstance(state, color, instanceId);
 
   if (defId === 'double_turn') {
     return {
@@ -1038,6 +1170,64 @@ export function activateFreeBuff(
   return state;
 }
 
+export function executePawnRetreatAssign(
+  state: GameState,
+  instanceId: string,
+  pawnPositions: Pos[]
+): GameState {
+  const nextBoard = cloneBoard(state.board);
+  for (const pos of pawnPositions) {
+    const p = nextBoard[pos.r][pos.c];
+    if (p && p.color === state.turn && p.type === 'p') {
+      nextBoard[pos.r][pos.c] = { ...p, canRetreat: true };
+    }
+  }
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const label = pawnPositions.map(posToAlgebraic).join(', ');
+  return finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    state.capturedBy,
+    `[Lùi bước: ${label}]`,
+    'Tốt Lùi Bước',
+    false
+  );
+}
+
+export function executePawnForwardCapture(
+  state: GameState,
+  instanceId: string,
+  from: Pos,
+  to: Pos
+): GameState {
+  const piece = state.board[from.r][from.c];
+  const captured = state.board[to.r][to.c];
+  if (!piece || !captured) return state;
+
+  const consumedBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const stateWithConsumed: GameState = {
+    ...state,
+    buffs: consumedBuffs,
+  };
+  const next = executeMove(stateWithConsumed, {
+    from,
+    to,
+    piece,
+    captured,
+    buffTag: 'Tốt Xung Phong',
+  });
+  if (next.history.length > state.history.length) {
+    const nextHistory = [...next.history];
+    nextHistory[nextHistory.length - 1] = {
+      ...nextHistory[nextHistory.length - 1],
+      buffUsed: { color: state.turn, buffName: 'Tốt Xung Phong' },
+    };
+    return { ...next, history: nextHistory };
+  }
+  return next;
+}
+
 export function executePawnSidestep(
   state: GameState,
   instanceId: string,
@@ -1055,7 +1245,7 @@ export function executePawnSidestep(
     state.capturedBy,
     `[${posToAlgebraic(from)}→${posToAlgebraic(to)}]`,
     'Bước Nhảy Tốt',
-    false,
+    true,
     null,
     { from, to }
   );
@@ -1125,7 +1315,7 @@ export function executeFreezeEnemy(
     state.capturedBy,
     `[Đóng băng ${posToAlgebraic(target)}]`,
     'Đóng Băng',
-    false
+    true
   );
 }
 
@@ -1163,9 +1353,15 @@ export function executeSnipeOrMeteor(
 export function executeInstantPromote(
   state: GameState,
   instanceId: string,
-  target: Pos
+  target: Pos,
+  sacMinor?: Pos,
+  sacPawn1?: Pos,
+  sacPawn2?: Pos
 ): GameState {
   const nextBoard = cloneBoard(state.board);
+  if (sacMinor) nextBoard[sacMinor.r][sacMinor.c] = null;
+  if (sacPawn1) nextBoard[sacPawn1.r][sacPawn1.c] = null;
+  if (sacPawn2) nextBoard[sacPawn2.r][sacPawn2.c] = null;
   const p = nextBoard[target.r][target.c];
   if (p) {
     nextBoard[target.r][target.c] = { ...p, type: 'q' };
@@ -1184,36 +1380,65 @@ export function executeInstantPromote(
   );
 }
 
+function areRooksConnected(board: Board, a: Pos, b: Pos): boolean {
+  if (a.r !== b.r && a.c !== b.c) return false;
+  if (a.r === b.r && a.c === b.c) return false;
+  const dr = Math.sign(b.r - a.r);
+  const dc = Math.sign(b.c - a.c);
+  let nr = a.r + dr;
+  let nc = a.c + dc;
+  while (nr !== b.r || nc !== b.c) {
+    if (board[nr][nc]) return false;
+    nr += dr;
+    nc += dc;
+  }
+  return true;
+}
+
 export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
   const enemy = opposite(color);
-  const targets: Pos[] = [];
-  const seen = new Set<string>();
+  const backRank = color === 'w' ? 7 : 0;
+  const rooks: Pos[] = [];
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const p = board[r][c];
-      if (!p || p.color !== color || p.type !== 'r') continue;
-      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        let nr = r + dr;
-        let nc = c + dc;
-        while (inBounds(nr, nc)) {
-          const t = board[nr][nc];
-          if (t) {
-            if (
-              t.color === enemy &&
-              (t.type === 'p' || t.type === 'n' || t.type === 'b')
-            ) {
-              const key = `${nr},${nc}`;
-              if (!seen.has(key)) {
-                seen.add(key);
-                targets.push({ r: nr, c: nc });
-              }
+      if (p && p.color === color && p.type === 'r') {
+        rooks.push({ r, c });
+      }
+    }
+  }
+
+  if (rooks.length < 2) return [];
+
+  const targets: Pos[] = [];
+  const seen = new Set<string>();
+
+  for (const rk of rooks) {
+    if (rk.r !== backRank) continue;
+    const isConnected = rooks.some((other) => areRooksConnected(board, rk, other));
+    if (!isConnected) continue;
+
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      let nr = rk.r + dr;
+      let nc = rk.c + dc;
+      while (inBounds(nr, nc)) {
+        const t = board[nr][nc];
+        if (t) {
+          if (
+            t.color === enemy &&
+            (t.type === 'p' || t.type === 'n' || t.type === 'b')
+          ) {
+            const key = `${nr},${nc}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              targets.push({ r: nr, c: nc });
             }
-            break;
           }
-          nr += dr;
-          nc += dc;
+          break;
         }
+        nr += dr;
+        nc += dc;
       }
     }
   }

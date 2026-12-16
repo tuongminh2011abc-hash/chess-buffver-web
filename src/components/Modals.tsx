@@ -1,9 +1,23 @@
 import React, { useState } from 'react';
-import { BUFF_CATALOG, TIER_LABELS } from '../engine/buffs';
+import { isFirebaseConfigured } from '../firebase/config';
+import {
+  createOnlineRoom,
+  getSavedPlayerName,
+  joinOnlineRoom,
+  type OnlineSession,
+} from '../firebase/onlineRoom';
+import {
+  BUFF_CATALOG,
+  DEFAULT_GAME_SETTINGS,
+  STANDARD_GAME_SETTINGS,
+  TIER_LABELS,
+  getTierConditionGroups,
+} from '../engine/buffs';
 import type {
   BuffDef,
   BuffInstance,
   BuffTier,
+  CaptureConditionGroup,
   CapturePieceKey,
   Color,
   GameSettings,
@@ -384,13 +398,20 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
   onStartGame,
   onClose,
 }) => {
-  const [settings, setSettings] = useState<GameSettings>(() =>
-    JSON.parse(JSON.stringify(currentSettings))
+  const [mode, setMode] = useState<'standard' | 'custom'>(
+    currentSettings.mode === 'custom' ? 'custom' : 'standard'
+  );
+  const [customSettings, setCustomSettings] = useState<GameSettings>(() =>
+    currentSettings.mode === 'custom'
+      ? JSON.parse(JSON.stringify(currentSettings))
+      : JSON.parse(JSON.stringify(DEFAULT_GAME_SETTINGS))
   );
   const [minutes, setMinutes] = useState<number | null>(currentMinutes);
 
+  const settings = mode === 'standard' ? STANDARD_GAME_SETTINGS : customSettings;
+
   const toggleTier = (tier: BuffTier) => {
-    setSettings((prev) => ({
+    setCustomSettings((prev) => ({
       ...prev,
       tierConfig: {
         ...prev.tierConfig,
@@ -403,7 +424,7 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
   };
 
   const changeMax = (tier: BuffTier, delta: number) => {
-    setSettings((prev) => {
+    setCustomSettings((prev) => {
       const nextVal = Math.min(10, Math.max(1, prev.tierConfig[tier].max + delta));
       return {
         ...prev,
@@ -415,24 +436,59 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
     });
   };
 
-  const changeReq = (tier: BuffTier, key: CapturePieceKey, delta: number) => {
-    setSettings((prev) => {
-      const cur = prev.tierConfig[tier].requirements[key];
-      const nextVal = Math.min(8, Math.max(0, cur + delta));
+  const updateTierGroups = (
+    tier: BuffTier,
+    updater: (groups: CaptureConditionGroup[]) => CaptureConditionGroup[]
+  ) => {
+    setCustomSettings((prev) => {
+      const curCfg = prev.tierConfig[tier];
+      const curGroups = getTierConditionGroups(curCfg);
+      const nextGroups = updater(curGroups);
       return {
         ...prev,
         tierConfig: {
           ...prev.tierConfig,
           [tier]: {
-            ...prev.tierConfig[tier],
-            requirements: {
-              ...prev.tierConfig[tier].requirements,
-              [key]: nextVal,
-            },
+            ...curCfg,
+            conditionGroups: nextGroups,
           },
         },
       };
     });
+  };
+
+  const toggleGroupPiece = (tier: BuffTier, groupIdx: number, key: CapturePieceKey) => {
+    updateTierGroups(tier, (groups) =>
+      groups.map((g, idx) => {
+        if (idx !== groupIdx) return g;
+        const exists = g.pieces.includes(key);
+        if (exists && g.pieces.length <= 1) return g; // Keep at least 1 piece in group
+        const nextPieces = exists
+          ? g.pieces.filter((p) => p !== key)
+          : [...g.pieces, key];
+        return { ...g, pieces: nextPieces };
+      })
+    );
+  };
+
+  const changeGroupCount = (tier: BuffTier, groupIdx: number, delta: number) => {
+    updateTierGroups(tier, (groups) =>
+      groups.map((g, idx) =>
+        idx === groupIdx
+          ? { ...g, count: Math.min(8, Math.max(1, g.count + delta)) }
+          : g
+      )
+    );
+  };
+
+  const addConditionGroup = (tier: BuffTier) => {
+    updateTierGroups(tier, (groups) => [...groups, { pieces: ['n', 'b'], count: 1 }]);
+  };
+
+  const removeConditionGroup = (tier: BuffTier, groupIdx: number) => {
+    updateTierGroups(tier, (groups) =>
+      groups.length <= 1 ? groups : groups.filter((_, idx) => idx !== groupIdx)
+    );
   };
 
   return (
@@ -461,9 +517,90 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
           </button>
         </div>
 
-        <div style={{ fontSize: 12.5, color: '#bababa', marginBottom: 10 }}>
-          Bật/Tắt từng cấp Buff, chỉnh số lượng tối đa và <strong>điều kiện quân cần ăn</strong> để nhận Buff:
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 8,
+            marginBottom: 14,
+          }}
+        >
+          <button
+            onClick={() => setMode('standard')}
+            style={{
+              padding: '9px 10px',
+              borderRadius: 6,
+              border: mode === 'standard' ? '1.5px solid #81b64c' : '1px solid #3c3935',
+              background: mode === 'standard' ? '#2b3324' : '#1e1c1a',
+              color: mode === 'standard' ? '#b8eb84' : '#bababa',
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            ⚖️ Chế độ Tiêu chuẩn 🔒
+          </button>
+          <button
+            onClick={() => setMode('custom')}
+            style={{
+              padding: '9px 10px',
+              borderRadius: 6,
+              border: mode === 'custom' ? '1.5px solid #81b64c' : '1px solid #3c3935',
+              background: mode === 'custom' ? '#2b3324' : '#1e1c1a',
+              color: mode === 'custom' ? '#b8eb84' : '#bababa',
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            ⚙️ Chế độ Tùy chỉnh
+          </button>
         </div>
+
+        {mode === 'standard' ? (
+          <div
+            style={{
+              background: '#1e1c1a',
+              border: '1px solid #4d6b2d',
+              borderRadius: 8,
+              padding: '12px 14px',
+              marginBottom: 14,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#a3d96c', marginBottom: 6 }}>
+              🔒 Thiết lập khóa cứng — Cân bằng tối đa
+            </div>
+            <div style={{ fontSize: 12, color: '#bababa', marginBottom: 10 }}>
+              Chế độ Tiêu chuẩn là chế độ riêng biệt không thể chỉnh sửa thông số:
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', background: '#262421', borderRadius: 5 }}>
+                <span><strong className="tier-common" style={{ background: 'transparent', padding: 0 }}>Sơ cấp</strong> (Tối đa 3)</span>
+                <span style={{ color: '#e6e4e1' }}>Ăn 2 Tốt</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', background: '#262421', borderRadius: 5 }}>
+                <span><strong className="tier-uncommon" style={{ background: 'transparent', padding: 0 }}>Trung cấp</strong> (Tối đa 2)</span>
+                <span style={{ color: '#e6e4e1' }}>Ăn 2 Tốt <strong>VÀ</strong> 1 Mã/Tượng</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', background: '#262421', borderRadius: 5 }}>
+                <span><strong className="tier-rare" style={{ background: 'transparent', padding: 0 }}>Cao cấp</strong> (Tối đa 2)</span>
+                <span style={{ color: '#e6e4e1' }}>Ăn 1 Mã/Tượng <strong>VÀ</strong> 1 Xe</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', background: '#262421', borderRadius: 5 }}>
+                <span><strong className="tier-ultimate" style={{ background: 'transparent', padding: 0 }}>Tối thượng</strong> (Tối đa 1)</span>
+                <span style={{ color: '#e6e4e1' }}>Ăn 1 Hậu <strong>VÀ</strong> 2 Tốt <strong>VÀ</strong> 1 Mã/Tượng</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 8px', background: '#262421', borderRadius: 5 }}>
+                <span>🎲 Reroll mỗi bên</span>
+                <span style={{ color: '#e6e4e1', fontWeight: 700 }}>{STANDARD_GAME_SETTINGS.maxRerolls} lượt</span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div style={{ fontSize: 12.5, color: '#bababa', marginBottom: 10 }}>
+              Bật/Tắt từng cấp Buff, chọn <strong>VÀ / HOẶC</strong> và điều kiện quân cần ăn:
+            </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
           {ALL_TIERS.map((tier) => {
@@ -540,71 +677,153 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
                 {cfg.enabled && (
                   <div
                     style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(5, 1fr)',
+                      display: 'flex',
+                      flexDirection: 'column',
                       gap: 6,
-                      paddingTop: 6,
+                      paddingTop: 8,
                       borderTop: '1px solid #2c2926',
                     }}
                   >
-                    {PIECE_KEYS.map((pk) => {
-                      const val = cfg.requirements[pk.key];
-                      return (
+                    {getTierConditionGroups(cfg).map((group, gIdx, arr) => (
+                      <React.Fragment key={gIdx}>
                         <div
-                          key={pk.key}
                           style={{
                             display: 'flex',
-                            flexDirection: 'column',
                             alignItems: 'center',
-                            background: val > 0 ? '#2b3324' : '#262421',
-                            border: val > 0 ? '1px solid #638c3a' : '1px solid #35322e',
-                            borderRadius: 4,
-                            padding: '4px 2px',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            background: '#262421',
+                            border: '1px solid #35322e',
+                            borderRadius: 5,
+                            padding: '5px 8px',
+                            flexWrap: 'wrap',
                           }}
                         >
-                          <div style={{ fontSize: 11, color: '#d6d4d0', marginBottom: 3 }}>
-                            {pk.icon} {pk.label}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                            {PIECE_KEYS.map((pk, pIdx) => {
+                              const active = group.pieces.includes(pk.key);
+                              return (
+                                <React.Fragment key={pk.key}>
+                                  {pIdx > 0 && active && group.pieces.slice(0, pIdx).some((prevK) => PIECE_KEYS.some((x) => x.key === prevK)) && (
+                                    <span style={{ fontSize: 10, color: '#fbbf24', fontWeight: 700, display: 'none' }} />
+                                  )}
+                                  <button
+                                    onClick={() => toggleGroupPiece(tier, gIdx, pk.key)}
+                                    style={{
+                                      padding: '3px 6px',
+                                      borderRadius: 4,
+                                      fontSize: 11.5,
+                                      cursor: 'pointer',
+                                      border: active ? '1px solid #638c3a' : '1px solid #383531',
+                                      background: active ? '#2b3324' : '#1e1c1a',
+                                      color: active ? '#e5f5d3' : '#8a8885',
+                                      fontWeight: active ? 600 : 400,
+                                    }}
+                                    title={`Chọn nhiều quân trong cùng 1 hàng = HOẶC`}
+                                  >
+                                    {pk.icon} {pk.label}
+                                  </button>
+                                </React.Fragment>
+                              );
+                            })}
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontSize: 11, color: '#9e9c9a' }}>×</span>
                             <button
-                              disabled={val <= 0}
-                              onClick={() => changeReq(tier, pk.key, -1)}
+                              disabled={group.count <= 1}
+                              onClick={() => changeGroupCount(tier, gIdx, -1)}
                               style={{
-                                width: 18,
-                                height: 18,
-                                fontSize: 11,
+                                width: 20,
+                                height: 20,
+                                fontSize: 12,
                                 borderRadius: 3,
                                 border: 'none',
                                 background: '#383531',
                                 color: '#fff',
-                                cursor: val > 0 ? 'pointer' : 'not-allowed',
+                                cursor: group.count > 1 ? 'pointer' : 'not-allowed',
                               }}
                             >
                               −
                             </button>
-                            <span style={{ fontWeight: 700, fontSize: 12, minWidth: 12, textAlign: 'center' }}>
-                              {val}
+                            <span style={{ fontWeight: 700, fontSize: 12.5, minWidth: 14, textAlign: 'center' }}>
+                              {group.count}
                             </span>
                             <button
-                              disabled={val >= 8}
-                              onClick={() => changeReq(tier, pk.key, 1)}
+                              disabled={group.count >= 8}
+                              onClick={() => changeGroupCount(tier, gIdx, 1)}
                               style={{
-                                width: 18,
-                                height: 18,
-                                fontSize: 11,
+                                width: 20,
+                                height: 20,
+                                fontSize: 12,
                                 borderRadius: 3,
                                 border: 'none',
                                 background: '#383531',
                                 color: '#fff',
-                                cursor: val < 8 ? 'pointer' : 'not-allowed',
+                                cursor: group.count < 8 ? 'pointer' : 'not-allowed',
                               }}
                             >
                               +
                             </button>
+                            {arr.length > 1 && (
+                              <button
+                                onClick={() => removeConditionGroup(tier, gIdx)}
+                                style={{
+                                  marginLeft: 2,
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: '#9e9c9a',
+                                  cursor: 'pointer',
+                                  fontSize: 13,
+                                }}
+                                title="Xóa điều kiện này"
+                              >
+                                ✕
+                              </button>
+                            )}
                           </div>
                         </div>
-                      );
-                    })}
+                        {gIdx < arr.length - 1 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 6 }}>
+                            <span
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                color: '#a3d96c',
+                                background: '#2b3324',
+                                border: '1px solid #4d6b2d',
+                                borderRadius: 3,
+                                padding: '1px 6px',
+                              }}
+                            >
+                              VÀ
+                            </span>
+                            <span style={{ fontSize: 11, color: '#7c7a77' }}>
+                              (Chọn nhiều quân trong 1 hàng = HOẶC)
+                            </span>
+                          </div>
+                        )}
+                      </React.Fragment>
+                    ))}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+                      <span style={{ fontSize: 11, color: '#8a8885' }}>
+                        💡 Trong 1 hàng: chọn nhiều quân = <strong>HOẶC</strong> • Nhiều hàng = <strong>VÀ</strong>
+                      </span>
+                      <button
+                        onClick={() => addConditionGroup(tier)}
+                        style={{
+                          background: '#2a2724',
+                          border: '1px solid #46423d',
+                          color: '#d6d4d0',
+                          borderRadius: 4,
+                          padding: '3px 8px',
+                          fontSize: 11.5,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        + Thêm điều kiện VÀ
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -629,7 +848,7 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
             <button
               disabled={settings.maxRerolls <= 0}
               onClick={() =>
-                setSettings((p) => ({ ...p, maxRerolls: Math.max(0, p.maxRerolls - 1) }))
+                setCustomSettings((p) => ({ ...p, maxRerolls: Math.max(0, p.maxRerolls - 1) }))
               }
               style={{
                 width: 26,
@@ -649,7 +868,7 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
             <button
               disabled={settings.maxRerolls >= 10}
               onClick={() =>
-                setSettings((p) => ({ ...p, maxRerolls: Math.min(10, p.maxRerolls + 1) }))
+                setCustomSettings((p) => ({ ...p, maxRerolls: Math.min(10, p.maxRerolls + 1) }))
               }
               style={{
                 width: 26,
@@ -665,6 +884,8 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
             </button>
           </div>
         </div>
+          </>
+        )}
 
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 12.5, color: '#bababa', marginBottom: 6 }}>⏱️ Thời gian:</div>
@@ -693,11 +914,316 @@ export const GameSettingsModal: React.FC<GameSettingsModalProps> = ({
           <button
             className="chess-btn-primary"
             style={{ flex: 1 }}
-            onClick={() => onStartGame(settings, minutes)}
+            onClick={() =>
+              onStartGame(
+                mode === 'standard'
+                  ? STANDARD_GAME_SETTINGS
+                  : { ...customSettings, mode: 'custom' },
+                minutes
+              )
+            }
           >
-            Bắt đầu ván mới
+            {mode === 'standard' ? 'Bắt đầu Chế độ Tiêu chuẩn' : 'Bắt đầu Chế độ Tùy chỉnh'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+};
+
+interface OnlineRoomModalProps {
+  currentSettings: GameSettings;
+  currentMinutes: number | null;
+  onRoomCreated: (
+    session: OnlineSession,
+    initialState: GameState,
+    clocks: { w: number | null; b: number | null }
+  ) => void;
+  onRoomJoined: (
+    session: OnlineSession,
+    gameState: GameState,
+    clocks: { w: number | null; b: number | null }
+  ) => void;
+  onClose: () => void;
+}
+
+export const OnlineRoomModal: React.FC<OnlineRoomModalProps> = ({
+  currentSettings,
+  currentMinutes,
+  onRoomCreated,
+  onRoomJoined,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'create' | 'join'>('create');
+  const [playerName, setPlayerName] = useState<string>(() => getSavedPlayerName());
+  const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [mode, setMode] = useState<'standard' | 'custom'>(
+    currentSettings.mode === 'custom' ? 'custom' : 'standard'
+  );
+  const [minutes, setMinutes] = useState<number | null>(currentMinutes);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCreate = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const chosenSettings =
+        mode === 'standard'
+          ? STANDARD_GAME_SETTINGS
+          : currentSettings.mode === 'custom'
+          ? currentSettings
+          : DEFAULT_GAME_SETTINGS;
+      const res = await createOnlineRoom(playerName, chosenSettings, minutes);
+      onRoomCreated(res.session, res.initialState, res.clocks);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể tạo phòng.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleJoin = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await joinOnlineRoom(roomCodeInput, playerName);
+      onRoomJoined(res.session, res.gameState, res.clocks);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể vào phòng.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop">
+      <div className="modal-card" style={{ width: 450, maxWidth: '94vw' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0, fontSize: 18 }}>🌐 Chơi Online cùng bạn bè</h3>
+          <button
+            onClick={onClose}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#9e9c9a',
+              fontSize: 18,
+              cursor: 'pointer',
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        {!isFirebaseConfigured && (
+          <div
+            style={{
+              background: '#332b1e',
+              border: '1px solid #a67c2e',
+              borderRadius: 6,
+              padding: '10px 12px',
+              marginBottom: 12,
+              fontSize: 12,
+              color: '#f5d487',
+              lineHeight: 1.5,
+            }}
+          >
+            <strong>⚠️ Chưa cấu hình Firebase:</strong> Hãy tạo file <code>.env.local</code> từ{' '}
+            <code>.env.example</code> và điền thông tin Firebase Realtime Database của bạn để bật
+            chơi Online.
+          </div>
+        )}
+
+        <div style={{ marginBottom: 12 }}>
+          <label style={{ display: 'block', fontSize: 12.5, color: '#bababa', marginBottom: 5 }}>
+            Tên của bạn (không cần đăng nhập):
+          </label>
+          <input
+            type="text"
+            value={playerName}
+            maxLength={20}
+            onChange={(e) => setPlayerName(e.target.value)}
+            placeholder="Nhập tên hiển thị..."
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              padding: '8px 10px',
+              borderRadius: 6,
+              border: '1px solid #46423d',
+              background: '#1e1c1a',
+              color: '#fff',
+              fontSize: 14,
+            }}
+          />
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 8,
+            marginBottom: 14,
+          }}
+        >
+          <button
+            onClick={() => {
+              setTab('create');
+              setError(null);
+            }}
+            style={{
+              padding: '8px 10px',
+              borderRadius: 6,
+              border: tab === 'create' ? '1.5px solid #81b64c' : '1px solid #3c3935',
+              background: tab === 'create' ? '#2b3324' : '#1e1c1a',
+              color: tab === 'create' ? '#b8eb84' : '#bababa',
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            ➕ Tạo phòng
+          </button>
+          <button
+            onClick={() => {
+              setTab('join');
+              setError(null);
+            }}
+            style={{
+              padding: '8px 10px',
+              borderRadius: 6,
+              border: tab === 'join' ? '1.5px solid #81b64c' : '1px solid #3c3935',
+              background: tab === 'join' ? '#2b3324' : '#1e1c1a',
+              color: tab === 'join' ? '#b8eb84' : '#bababa',
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            🔑 Vào phòng
+          </button>
+        </div>
+
+        {tab === 'create' ? (
+          <div>
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 12.5, color: '#bababa', marginBottom: 6 }}>Chế độ chơi:</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button
+                  onClick={() => setMode('standard')}
+                  style={{
+                    padding: '8px',
+                    borderRadius: 6,
+                    border: mode === 'standard' ? '1.5px solid #81b64c' : '1px solid #3c3935',
+                    background: mode === 'standard' ? '#2b3324' : '#1e1c1a',
+                    color: mode === 'standard' ? '#b8eb84' : '#bababa',
+                    fontWeight: 600,
+                    fontSize: 12.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ⚖️ Tiêu chuẩn 🔒
+                </button>
+                <button
+                  onClick={() => setMode('custom')}
+                  style={{
+                    padding: '8px',
+                    borderRadius: 6,
+                    border: mode === 'custom' ? '1.5px solid #81b64c' : '1px solid #3c3935',
+                    background: mode === 'custom' ? '#2b3324' : '#1e1c1a',
+                    color: mode === 'custom' ? '#b8eb84' : '#bababa',
+                    fontWeight: 600,
+                    fontSize: 12.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ⚙️ Tùy chỉnh
+                </button>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12.5, color: '#bababa', marginBottom: 6 }}>⏱️ Thời gian:</div>
+              <div className="time-select-row">
+                {[
+                  { label: '3 phút', val: 3 },
+                  { label: '10 phút', val: 10 },
+                  { label: '30 phút', val: 30 },
+                  { label: 'Không giới hạn', val: null },
+                ].map((t) => (
+                  <button
+                    key={t.label}
+                    className={`time-pill ${minutes === t.val ? 'active' : ''}`}
+                    onClick={() => setMinutes(t.val)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {error && (
+              <div style={{ color: '#ff7b72', fontSize: 12.5, marginBottom: 10 }}>{error}</div>
+            )}
+
+            <button
+              className="chess-btn-primary"
+              style={{ width: '100%' }}
+              disabled={loading || !isFirebaseConfigured}
+              onClick={handleCreate}
+            >
+              {loading ? 'Đang tạo phòng...' : 'Tạo phòng & Lấy mã'}
+            </button>
+          </div>
+        ) : (
+          <div>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ display: 'block', fontSize: 12.5, color: '#bababa', marginBottom: 5 }}>
+                Nhập mã phòng bạn bè gửi:
+              </label>
+              <input
+                type="text"
+                value={roomCodeInput}
+                maxLength={8}
+                onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                placeholder="VD: AB39KZ"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '10px 12px',
+                  borderRadius: 6,
+                  border: '1px solid #46423d',
+                  background: '#1e1c1a',
+                  color: '#a3d96c',
+                  fontSize: 18,
+                  fontWeight: 800,
+                  letterSpacing: 3,
+                  textAlign: 'center',
+                  textTransform: 'uppercase',
+                }}
+              />
+            </div>
+
+            {error && (
+              <div style={{ color: '#ff7b72', fontSize: 12.5, marginBottom: 10 }}>{error}</div>
+            )}
+
+            <button
+              className="chess-btn-primary"
+              style={{ width: '100%' }}
+              disabled={loading || !isFirebaseConfigured || roomCodeInput.trim().length < 4}
+              onClick={handleJoin}
+            >
+              {loading ? 'Đang vào phòng...' : 'Vào phòng ngay'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

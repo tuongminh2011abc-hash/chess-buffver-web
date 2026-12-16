@@ -183,6 +183,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     }}
                   >
                     <ChessPieceSvg type={piece.type} color={piece.color} />
+                    {piece.canRetreat ? (
+                      <span
+                        title="Tốt Lùi Bước (vĩnh viễn)"
+                        style={{
+                          position: 'absolute',
+                          bottom: 2,
+                          left: 2,
+                          fontSize: 11,
+                          lineHeight: 1,
+                          background: 'rgba(20, 20, 20, 0.78)',
+                          borderRadius: 4,
+                          padding: '1px 2px',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        ↩️
+                      </span>
+                    ) : null}
                     {piece.frozenForTurns && piece.frozenForTurns > 0 ? (
                       <span className="frozen-badge" title="Đang bị đóng băng">
                         ❄️

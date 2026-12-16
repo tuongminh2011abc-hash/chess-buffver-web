@@ -13,6 +13,7 @@ export interface Piece {
   type: PieceType;
   color: Color;
   frozenForTurns?: number;
+  canRetreat?: boolean;
 }
 
 export type Board = (Piece | null)[][];
@@ -49,6 +50,7 @@ export interface BuffDef {
   tier: BuffTier;
   kind: BuffKind;
   costsTurn?: boolean;
+  maxUses?: number;
   description: string;
   shortDesc: string;
   icon: string;
@@ -57,15 +59,26 @@ export interface BuffDef {
 export interface BuffInstance {
   instanceId: string;
   defId: BuffId;
+  usesLeft?: number;
+}
+
+export interface CaptureConditionGroup {
+  pieces: CapturePieceKey[];
+  count: number;
 }
 
 export interface BuffTierConfig {
   enabled: boolean;
   max: number;
+  mode?: 'and' | 'or';
   requirements: CaptureRequirements;
+  conditionGroups?: CaptureConditionGroup[];
 }
 
+export type GameMode = 'standard' | 'custom';
+
 export interface GameSettings {
+  mode?: GameMode;
   tierConfig: Record<BuffTier, BuffTierConfig>;
   maxRerolls: number;
 }
@@ -79,6 +92,7 @@ export interface Move {
   isEnPassant?: boolean;
   promotion?: PieceType;
   buffTag?: string;
+  usedPierce?: boolean;
 }
 
 export interface HistoryEntry {
@@ -112,6 +126,10 @@ export interface GameState {
     w: Record<BuffTier, CaptureRequirements>;
     b: Record<BuffTier, CaptureRequirements>;
   };
+  groupProgress?: {
+    w: Record<BuffTier, number[]>;
+    b: Record<BuffTier, number[]>;
+  };
   rerollsLeft: {
     w: number;
     b: number;
@@ -126,6 +144,7 @@ export interface GameState {
   };
   isCheckmateIgnoreKing: boolean;
   pawnForwardCaptureActive: boolean;
+  pawnSprintActive: { w: boolean; b: boolean };
   extraTurnPending: boolean;
   extraTurnNoCapture: boolean;
   capturedBy: {

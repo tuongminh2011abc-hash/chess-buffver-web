@@ -3,6 +3,9 @@ import type {
   BuffId,
   BuffInstance,
   BuffTier,
+  BuffTierConfig,
+  CaptureConditionGroup,
+  CapturePieceKey,
   CaptureRequirements,
   GameSettings,
   PieceType,
@@ -19,12 +22,88 @@ export function emptyCaptureReq(): CaptureRequirements {
   return { p: 0, n: 0, b: 0, r: 0, q: 0 };
 }
 
-export const DEFAULT_GAME_SETTINGS: GameSettings = {
+export function getTierConditionGroups(cfg: BuffTierConfig): CaptureConditionGroup[] {
+  if (cfg.conditionGroups && cfg.conditionGroups.length > 0) {
+    return cfg.conditionGroups;
+  }
+  const keys: CapturePieceKey[] = ['p', 'n', 'b', 'r', 'q'];
+  const activeKeys = keys.filter((k) => cfg.requirements[k] > 0);
+  if (activeKeys.length === 0) return [];
+  if (cfg.mode === 'or') {
+    const count = Math.max(1, ...activeKeys.map((k) => cfg.requirements[k]));
+    return [{ pieces: activeKeys, count }];
+  }
+  return activeKeys.map((k) => ({ pieces: [k], count: cfg.requirements[k] }));
+}
+
+export const STANDARD_GAME_SETTINGS: GameSettings = {
+  mode: 'standard',
+  maxRerolls: 3,
   tierConfig: {
-    common: { enabled: true, max: 5, requirements: { p: 1, n: 0, b: 0, r: 0, q: 0 } },
-    uncommon: { enabled: true, max: 3, requirements: { p: 0, n: 1, b: 0, r: 0, q: 0 } },
-    rare: { enabled: true, max: 2, requirements: { p: 0, n: 0, b: 0, r: 1, q: 0 } },
-    ultimate: { enabled: true, max: 1, requirements: { p: 0, n: 0, b: 0, r: 0, q: 1 } },
+    common: {
+      enabled: true,
+      max: 3,
+      requirements: { p: 2, n: 0, b: 0, r: 0, q: 0 },
+      conditionGroups: [{ pieces: ['p'], count: 2 }],
+    },
+    uncommon: {
+      enabled: true,
+      max: 2,
+      requirements: { p: 2, n: 1, b: 1, r: 0, q: 0 },
+      conditionGroups: [
+        { pieces: ['p'], count: 2 },
+        { pieces: ['n', 'b'], count: 1 },
+      ],
+    },
+    rare: {
+      enabled: true,
+      max: 2,
+      requirements: { p: 0, n: 1, b: 1, r: 1, q: 0 },
+      conditionGroups: [
+        { pieces: ['n', 'b'], count: 1 },
+        { pieces: ['r'], count: 1 },
+      ],
+    },
+    ultimate: {
+      enabled: true,
+      max: 1,
+      requirements: { p: 2, n: 1, b: 1, r: 0, q: 1 },
+      conditionGroups: [
+        { pieces: ['q'], count: 1 },
+        { pieces: ['p'], count: 2 },
+        { pieces: ['n', 'b'], count: 1 },
+      ],
+    },
+  },
+};
+
+export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  mode: 'custom',
+  tierConfig: {
+    common: {
+      enabled: true,
+      max: 5,
+      requirements: { p: 1, n: 0, b: 0, r: 0, q: 0 },
+      conditionGroups: [{ pieces: ['p'], count: 1 }],
+    },
+    uncommon: {
+      enabled: true,
+      max: 3,
+      requirements: { p: 0, n: 1, b: 0, r: 0, q: 0 },
+      conditionGroups: [{ pieces: ['n'], count: 1 }],
+    },
+    rare: {
+      enabled: true,
+      max: 2,
+      requirements: { p: 0, n: 0, b: 0, r: 1, q: 0 },
+      conditionGroups: [{ pieces: ['r'], count: 1 }],
+    },
+    ultimate: {
+      enabled: true,
+      max: 1,
+      requirements: { p: 0, n: 0, b: 0, r: 0, q: 1 },
+      conditionGroups: [{ pieces: ['q'], count: 1 }],
+    },
   },
   maxRerolls: 3,
 };
@@ -44,23 +123,25 @@ export const TIER_SOURCE_LABEL: Record<BuffTier, string> = {
 };
 
 export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
-  // === SƠ CẤP (Common - max 5) ===
+  // === SƠ CẤP (Common) ===
   pawn_sprint: {
     id: 'pawn_sprint',
     name: 'Tốt Thần Tốc',
     tier: 'common',
-    kind: 'passive',
-    shortDesc: 'Tốt đi 2 ô bất kỳ lúc nào',
-    description: 'Nội tại: Mọi quân Tốt của bạn luôn có thể tiến 2 ô về phía trước nếu đường trống.',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Kích hoạt 1 lần: Tốt ngoài hàng 2 đi 2 ô',
+    description: 'Chủ động (Không mất lượt): Kích hoạt để cho phép 1 quân Tốt bất kỳ (không ở hàng xuất phát 2/7) tiến 2 ô đúng 1 lần. Buff mất sau khi thực hiện nước đi 2 ô đó.',
     icon: '⚡',
   },
   pawn_retreat: {
     id: 'pawn_retreat',
     name: 'Tốt Lùi Bước',
     tier: 'common',
-    kind: 'passive',
-    shortDesc: 'Tốt có thể đi lùi 1 ô thẳng',
-    description: 'Nội tại: Quân Tốt của bạn có thể đi lùi thẳng 1 ô vào ô trống để né đòn hoặc giữ thế.',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Chọn 2 Tốt để lùi 1 ô vĩnh viễn',
+    description: 'Chủ động (Không mất lượt): Chọn tối đa 2 quân Tốt của bạn trên bàn cờ để cấp khả năng đi lùi thẳng 1 ô vĩnh viễn cho chúng.',
     icon: '↩️',
   },
   pawn_sidestep: {
@@ -68,9 +149,9 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     name: 'Bước Nhảy Tốt',
     tier: 'common',
     kind: 'active',
-    costsTurn: false,
-    shortDesc: 'Dịch 1 Tốt sang trái/phải (Free)',
-    description: 'Chủ động (Không mất lượt): Chọn 1 quân Tốt và dịch chuyển sang ô trống ngay bên trái hoặc phải.',
+    costsTurn: true,
+    shortDesc: 'Dịch 1 Tốt sang trái/phải (Tốn lượt)',
+    description: 'Chủ động (Tốn lượt): Chọn 1 quân Tốt và dịch chuyển sang ô trống ngay bên trái hoặc phải.',
     icon: '↔️',
   },
   pawn_forward_capture: {
@@ -78,9 +159,9 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     name: 'Tốt Xung Phong',
     tier: 'common',
     kind: 'active',
-    costsTurn: false,
-    shortDesc: 'Lượt này Tốt ăn thẳng 1 ô (Free)',
-    description: 'Chủ động (Không mất lượt): Kích hoạt để trong lượt này mọi quân Tốt có thể ăn thẳng 1 ô phía trước.',
+    costsTurn: true,
+    shortDesc: '1 Tốt ăn thẳng 1 ô (Tốn lượt, 1 lần)',
+    description: 'Chủ động (Tốn lượt): Chọn 1 quân Tốt có quân địch ngay phía trước để ăn thẳng 1 ô. Buff tự mất sau khi ăn.',
     icon: '🗡️',
   },
   pawn_revive: {
@@ -93,15 +174,25 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     description: 'Chủ động (Tốn lượt): Đặt 1 quân Tốt mới vào bất kỳ ô trống nào trên hàng xuất phát (hàng 2/7).',
     icon: '🌱',
   },
+  rook_armor: {
+    id: 'rook_armor',
+    name: 'Xe Bọc Thép',
+    tier: 'common',
+    kind: 'passive',
+    shortDesc: 'Xe miễn nhiễm bị Tốt ăn',
+    description: 'Nội tại: Quân Tốt của đối phương không thể ăn được quân Xe của bạn.',
+    icon: '🛡️',
+  },
 
-  // === TRUNG CẤP (Uncommon - max 3) ===
+  // === TRUNG CẤP (Uncommon) ===
   knight_step: {
     id: 'knight_step',
     name: 'Mã Cận Chiến',
     tier: 'uncommon',
     kind: 'passive',
-    shortDesc: 'Mã đi thêm 1 ô thẳng (không ăn)',
-    description: 'Nội tại: Ngoài nước đi chữ L, quân Mã có thể đi 1 ô ngang hoặc dọc vào ô trống.',
+    maxUses: 2,
+    shortDesc: 'Mã đi thêm 1 ô thẳng (tối đa 2 lần)',
+    description: 'Nội tại (2 lần): Ngoài nước đi chữ L, quân Mã có thể đi 1 ô ngang hoặc dọc vào ô trống (không ăn quân). Dùng tối đa 2 lần.',
     icon: '🐎',
   },
   bishop_pierce: {
@@ -109,8 +200,9 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     name: 'Tượng Bóng Tối',
     tier: 'uncommon',
     kind: 'passive',
-    shortDesc: 'Tượng đi xuyên 1 quân Tốt',
-    description: 'Nội tại: Quân Tượng có thể bay xuyên qua tối đa 1 quân Tốt (bất kể màu) trên đường chéo.',
+    maxUses: 2,
+    shortDesc: 'Tượng xuyên quân mình (ăn xuyên 2 lần)',
+    description: 'Nội tại (2 lần ăn xuyên): Quân Tượng có thể bay xuyên qua tối đa 1 quân đồng minh trên đường chéo. Chỉ trừ lượt dùng khi ăn quân địch qua đường xuyên.',
     icon: '🔮',
   },
   swap_allies: {
@@ -128,30 +220,22 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     name: 'Đóng Băng',
     tier: 'uncommon',
     kind: 'active',
-    costsTurn: false,
-    shortDesc: 'Khóa 1 quân địch 1 lượt (Free)',
-    description: 'Chủ động (Không mất lượt): Chọn 1 quân địch (trừ Vua). Quân đó bị đóng băng ở lượt kế tiếp.',
+    costsTurn: true,
+    shortDesc: 'Khóa 1 quân địch 1 lượt (Tốn lượt)',
+    description: 'Chủ động (Tốn lượt): Chọn 1 quân địch (trừ Vua). Quân đó bị đóng băng ở lượt kế tiếp.',
     icon: '❄️',
   },
 
-  // === CAO CẤP (Rare - max 2) ===
+  // === CAO CẤP (Rare) ===
   rook_pierce: {
     id: 'rook_pierce',
     name: 'Xe Xuyên Phá',
     tier: 'rare',
     kind: 'passive',
-    shortDesc: 'Xe đi xuyên 1 Tốt đồng minh',
-    description: 'Nội tại: Quân Xe có thể đi xuyên qua tối đa 1 quân Tốt đồng minh trên hàng hoặc cột.',
+    maxUses: 3,
+    shortDesc: 'Xe xuyên 1 Tốt mình (ăn xuyên 3 lần)',
+    description: 'Nội tại (3 lần ăn xuyên): Quân Xe có thể đi xuyên qua tối đa 1 quân Tốt đồng minh trên hàng/cột. Buff mất sau 3 lần ăn quân bằng đường xuyên.',
     icon: '🏰',
-  },
-  rook_armor: {
-    id: 'rook_armor',
-    name: 'Xe Bọc Thép',
-    tier: 'rare',
-    kind: 'passive',
-    shortDesc: 'Xe miễn nhiễm bị Tốt ăn',
-    description: 'Nội tại: Quân Tốt của đối phương không thể ăn được quân Xe của bạn.',
-    icon: '🛡️',
   },
   rook_snipe: {
     id: 'rook_snipe',
@@ -159,8 +243,8 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'rare',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Xe bắn hạ Tốt/Mã/Tượng trong tầm',
-    description: 'Chủ động (Tốn lượt): Xe tiêu diệt từ xa 1 Tốt, Mã hoặc Tượng địch trong tầm chiếu mà không cần di chuyển.',
+    shortDesc: 'Xe hàng cuối bắn hạ khi 2 Xe liên kết',
+    description: 'Chủ động (Tốn lượt): Khi 2 Xe đang liên kết với nhau, Xe đứng ở hàng ngang cuối cùng (hàng 1/8) có thể bắn hạ từ xa 1 Tốt, Mã hoặc Tượng địch trong tầm.',
     icon: '🎯',
   },
   double_turn: {
@@ -174,7 +258,7 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     icon: '⏩',
   },
 
-  // === TỐI THƯỢNG (Ultimate - max 1) ===
+  // === TỐI THƯỢNG (Ultimate) ===
   queen_immortal: {
     id: 'queen_immortal',
     name: 'Hậu Bất Tử',
@@ -189,8 +273,8 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     name: 'Hậu Truy Kích',
     tier: 'ultimate',
     kind: 'passive',
-    shortDesc: 'Hậu ăn quân xong được đi thêm 1 nước',
-    description: 'Nội tại: Mỗi khi Hậu ăn được quân địch, bạn được đi thêm 1 nước ngay sau đó (không ăn quân ở nước thêm).',
+    shortDesc: 'Hậu ăn quân xong đi thêm 1 nước (cần 1 Mã/Tượng + 2 Tốt quanh Hậu)',
+    description: 'Nội tại: Khi Hậu ăn quân địch, nếu trong phạm vi 3x3 quanh Hậu (trước khi ăn) có ít nhất 1 Mã hoặc Tượng và 2 Tốt đồng minh, bạn được đi thêm 1 nước không ăn quân.',
     icon: '🔥',
   },
   meteor_strike: {
@@ -199,8 +283,8 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'ultimate',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Tiêu diệt 1 quân địch bất kỳ',
-    description: 'Chủ động (Tốn lượt): Phá hủy ngay lập tức 1 quân địch bất kỳ trên bàn cờ (trừ Vua).',
+    shortDesc: 'Tiêu diệt 1 quân địch (trừ Vua & Hậu)',
+    description: 'Chủ động (Tốn lượt): Phá hủy ngay lập tức 1 quân địch bất kỳ trên bàn cờ (không thể bắn Vua hoặc Hậu).',
     icon: '☄️',
   },
   instant_promote: {
@@ -209,8 +293,8 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'ultimate',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Biến 1 Tốt thành Hậu ngay',
-    description: 'Chủ động (Tốn lượt): Chọn 1 quân Tốt bất kỳ của bạn để thăng cấp thành Hậu ngay tại chỗ.',
+    shortDesc: 'Hy sinh 1 Mã/Tượng + 2 Tốt để phong Hậu',
+    description: 'Chủ động (Tốn lượt): Chọn 1 Tốt để phong thành Hậu, hy sinh 1 Mã hoặc Tượng và 2 quân Tốt khác của bạn.',
     icon: '👑',
   },
 };

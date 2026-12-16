@@ -1,45 +1,63 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { OnlineSession } from '../firebase/onlineRoom';
 import {
   BUFF_CATALOG,
+  getTierConditionGroups,
   TIER_LABELS,
 } from '../engine/buffs';
 import type {
   BuffDef,
   BuffInstance,
   BuffTier,
+  BuffTierConfig,
   CapturePieceKey,
-  CaptureRequirements,
   Color,
   GameState,
 } from '../engine/types';
 
-const PIECE_ICONS: { key: CapturePieceKey; icon: string }[] = [
-  { key: 'p', icon: '♟' },
-  { key: 'n', icon: '♞' },
-  { key: 'b', icon: '♝' },
-  { key: 'r', icon: '♜' },
-  { key: 'q', icon: '♛' },
-];
+const PIECE_ICON_MAP: Record<CapturePieceKey, string> = {
+  p: '♟',
+  n: '♞',
+  b: '♝',
+  r: '♜',
+  q: '♛',
+};
 
-function formatReqProgress(req: CaptureRequirements, prog: CaptureRequirements): string {
-  const parts: string[] = [];
-  for (const { key, icon } of PIECE_ICONS) {
-    if (req[key] > 0) {
-      parts.push(`${prog[key]}/${req[key]}${icon}`);
-    }
-  }
-  return parts.length > 0 ? parts.join(' ') : '—';
+function formatGroupsProgress(cfg: BuffTierConfig, gProg: number[] = []): string {
+  const groups = getTierConditionGroups(cfg);
+  if (groups.length === 0) return '—';
+  return groups
+    .map((g, idx) => {
+      const done = Math.min(g.count, gProg[idx] ?? 0);
+      const icons = g.pieces.map((p) => PIECE_ICON_MAP[p]).join('/');
+      const label = g.pieces.length > 1 ? `(${icons})` : icons;
+      return `${done}/${g.count}${label}`;
+    })
+    .join(' + ');
 }
 
-function getProgressPercent(req: CaptureRequirements, prog: CaptureRequirements): number {
+function formatGroupsSummary(cfg: BuffTierConfig): string {
+  const groups = getTierConditionGroups(cfg);
+  if (groups.length === 0) return '—';
+  return groups
+    .map((g) => {
+      const icons = g.pieces.map((p) => PIECE_ICON_MAP[p]).join('/');
+      const label = g.pieces.length > 1 ? `(${icons})` : icons;
+      return `${g.count}${label}`;
+    })
+    .join(' + ');
+}
+
+function getGroupsPercent(cfg: BuffTierConfig, gProg: number[] = []): number {
+  const groups = getTierConditionGroups(cfg);
   let totalReq = 0;
   let totalDone = 0;
-  for (const { key } of PIECE_ICONS) {
-    if (req[key] > 0) {
-      totalReq += req[key];
-      totalDone += Math.min(req[key], prog[key]);
+  groups.forEach((g, idx) => {
+    if (g.count > 0) {
+      totalReq += g.count;
+      totalDone += Math.min(g.count, gProg[idx] ?? 0);
     }
-  }
+  });
   if (totalReq === 0) return 0;
   return Math.round((totalDone / totalReq) * 100);
 }
@@ -49,6 +67,7 @@ export interface ActiveBuffTargetState {
   def: BuffDef;
   step: number;
   firstPos?: { r: number; c: number };
+  selectedPositions?: { r: number; c: number }[];
 }
 
 interface RightPanelProps {
@@ -66,6 +85,9 @@ interface RightPanelProps {
   activeBuffTarget: ActiveBuffTargetState | null;
   onTriggerActiveBuff: (inst: BuffInstance, def: BuffDef) => void;
   onCancelActiveBuff: () => void;
+  onlineSession?: OnlineSession | null;
+  onOpenOnline: () => void;
+  onLeaveOnline: () => void;
 }
 
 const TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
@@ -85,6 +107,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   activeBuffTarget,
   onTriggerActiveBuff,
   onCancelActiveBuff,
+  onlineSession,
+  onOpenOnline,
+  onLeaveOnline,
 }) => {
   const [trayFlipped, setTrayFlipped] = useState(false); // false = Đen trên / Trắng dưới, true = Trắng trên / Đen dưới
   const [hoveredBuff, setHoveredBuff] = useState<BuffDef | null>(null);
@@ -155,11 +180,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
         <div className="tier-progress-strip">
           {TIERS.map((tier) => {
             const cfg = game.settings.tierConfig[tier];
-            const prog = game.tierProgress[color][tier];
+            const gProg = game.groupProgress?.[color][tier] ?? [];
             const ownedCount = ownerBuffs.filter(
               (inst) => BUFF_CATALOG[inst.defId].tier === tier
             ).length;
-            const pct = cfg.enabled ? getProgressPercent(cfg.requirements, prog) : 0;
+            const pct = cfg.enabled ? getGroupsPercent(cfg, gProg) : 0;
 
             return (
               <div
@@ -167,9 +192,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 className={`tier-prog-card ${!cfg.enabled ? 'disabled' : ''}`}
                 title={`${TIER_LABELS[tier]}: ${
                   cfg.enabled
-                    ? `Đang có ${ownedCount}/${cfg.max} • Tiến độ: ${formatReqProgress(
-                        cfg.requirements,
-                        prog
+                    ? `Đang có ${ownedCount}/${cfg.max} • Tiến độ: ${formatGroupsProgress(
+                        cfg,
+                        gProg
                       )}`
                     : 'Đã tắt'
                 }`}
@@ -186,7 +211,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   </span>
                 </div>
                 <div className="tier-prog-req">
-                  {cfg.enabled ? formatReqProgress(cfg.requirements, prog) : 'Đã tắt'}
+                  {cfg.enabled ? formatGroupsProgress(cfg, gProg) : 'Đã tắt'}
                 </div>
                 <div className="tier-prog-bar-bg">
                   <div
@@ -205,6 +230,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             {ownerBuffs.map((inst) => {
               const def = BUFF_CATALOG[inst.defId];
               const isTargetingThis = activeBuffTarget?.instanceId === inst.instanceId;
+              const isSprintArmed =
+                def.id === 'pawn_sprint' && game.pawnSprintActive[color];
               return (
                 <div
                   key={inst.instanceId}
@@ -215,18 +242,21 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   onMouseLeave={() => setHoveredBuff(null)}
                 >
                   <span>{def.icon}</span>
-                  <span>{def.name}</span>
+                  <span>
+                    {def.name}
+                    {inst.usesLeft !== undefined ? ` (${inst.usesLeft})` : ''}
+                  </span>
                   {def.kind === 'active' && (
                     <button
                       className="buff-use-btn"
-                      disabled={!canUseBuffs}
+                      disabled={!canUseBuffs || isSprintArmed}
                       onClick={() =>
                         isTargetingThis
                           ? onCancelActiveBuff()
                           : onTriggerActiveBuff(inst, def)
                       }
                     >
-                      {isTargetingThis ? 'Hủy' : 'Dùng'}
+                      {isSprintArmed ? 'Đang bật' : isTargetingThis ? 'Hủy' : 'Dùng'}
                     </button>
                   )}
                 </div>
@@ -257,6 +287,56 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
       {activeTab === 'play' ? (
         <>
+          {onlineSession && (
+            <div
+              className="variant-banner info"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 12 }}>
+                🌐 Mã phòng: <strong style={{ letterSpacing: 1.5, color: '#fff' }}>{onlineSession.code}</strong>{' '}
+                • Bạn cầm <strong>{onlineSession.myColor === 'w' ? 'Trắng' : 'Đen'}</strong>
+                {onlineSession.status === 'waiting' && ' (Đang chờ bạn bè...)'}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  onClick={() => navigator.clipboard?.writeText(onlineSession.code)}
+                  style={{
+                    background: '#2b3324',
+                    border: '1px solid #638c3a',
+                    color: '#a3d96c',
+                    borderRadius: 4,
+                    padding: '2px 7px',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                >
+                  Copy
+                </button>
+                <button
+                  onClick={onLeaveOnline}
+                  style={{
+                    background: 'rgba(0,0,0,0.35)',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    color: '#ff9b94',
+                    borderRadius: 4,
+                    padding: '2px 7px',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                >
+                  Rời
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeBuffTarget && (
             <div className="variant-banner targeting">
               <span>
@@ -269,6 +349,22 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   ? 'Chọn 1 quân Tốt của bạn'
                   : activeBuffTarget.def.id === 'pawn_sidestep' && activeBuffTarget.step === 2
                   ? 'Chọn ô trống bên trái/phải'
+                  : activeBuffTarget.def.id === 'pawn_retreat' && activeBuffTarget.step === 1
+                  ? 'Chọn quân Tốt thứ 1 để gắn Lùi Bước vĩnh viễn'
+                  : activeBuffTarget.def.id === 'pawn_retreat' && activeBuffTarget.step === 2
+                  ? 'Chọn quân Tốt thứ 2 để gắn Lùi Bước vĩnh viễn'
+                  : activeBuffTarget.def.id === 'pawn_forward_capture' && activeBuffTarget.step === 1
+                  ? 'Chọn quân Tốt có địch ngay phía trước'
+                  : activeBuffTarget.def.id === 'pawn_forward_capture' && activeBuffTarget.step === 2
+                  ? 'Chọn quân địch ngay phía trước để ăn'
+                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 1
+                  ? 'Bước 1/4: Chọn quân Tốt muốn phong thành Hậu'
+                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 2
+                  ? 'Bước 2/4: Chọn 1 Mã hoặc Tượng để hy sinh'
+                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 3
+                  ? 'Bước 3/4: Chọn quân Tốt thứ 1 để hy sinh'
+                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 4
+                  ? 'Bước 4/4: Chọn quân Tốt thứ 2 để hy sinh'
                   : 'Chọn ô mục tiêu được tô sáng trên bàn cờ'}
               </span>
               <button
@@ -301,6 +397,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             </div>
           )}
 
+          {!activeBuffTarget && game.pawnSprintActive[game.turn] && (
+            <div className="variant-banner info">
+              <span>⚡ Tốt Thần Tốc đang bật: 1 Tốt ngoài hàng xuất phát được tiến 2 ô!</span>
+            </div>
+          )}
+
           {!activeBuffTarget && game.pawnForwardCaptureActive && (
             <div className="variant-banner info">
               <span>🗡️ Tốt Xung Phong: Lượt này Tốt có thể ăn thẳng 1 ô!</span>
@@ -318,6 +420,27 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             <div className="buff-tray-header">
               <div className="buff-tray-title">
                 <span>✨ Khay Buff & Tiến Độ</span>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: 4,
+                    marginLeft: 6,
+                    background:
+                      game.settings.mode === 'standard' ? '#2b3324' : '#2b2926',
+                    border:
+                      game.settings.mode === 'standard'
+                        ? '1px solid #638c3a'
+                        : '1px solid #46423d',
+                    color:
+                      game.settings.mode === 'standard' ? '#a3d96c' : '#bababa',
+                  }}
+                >
+                  {game.settings.mode === 'standard'
+                    ? '⚖️ Tiêu chuẩn (Khóa)'
+                    : '⚙️ Tùy chỉnh'}
+                </span>
               </div>
               <button
                 onClick={() => setTrayFlipped((f) => !f)}
@@ -457,53 +580,66 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
           {/* BOTTOM ACTIONS */}
           <div className="panel-actions">
-            <div className="time-select-row">
-              {[
-                { label: '3 phút', val: 3 },
-                { label: '10 phút', val: 10 },
-                { label: '30 phút', val: 30 },
-                { label: 'Không giới hạn', val: null },
-              ].map((t) => (
-                <button
-                  key={t.label}
-                  className={`time-pill ${selectedMinutes === t.val ? 'active' : ''}`}
-                  onClick={() => onNewGame(t.val)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            {!onlineSession && (
+              <div className="time-select-row">
+                {[
+                  { label: '3 phút', val: 3 },
+                  { label: '10 phút', val: 10 },
+                  { label: '30 phút', val: 30 },
+                  { label: 'Không giới hạn', val: null },
+                ].map((t) => (
+                  <button
+                    key={t.label}
+                    className={`time-pill ${selectedMinutes === t.val ? 'active' : ''}`}
+                    onClick={() => onNewGame(t.val)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="action-row">
               <button
                 className="chess-btn-secondary"
                 onClick={onDraw}
-                disabled={game.status !== 'playing'}
+                disabled={game.status !== 'playing' || onlineSession?.status === 'waiting'}
               >
                 🤝 Cầu hòa
               </button>
               <button
                 className="chess-btn-secondary"
                 onClick={onResign}
-                disabled={game.status !== 'playing'}
+                disabled={game.status !== 'playing' || onlineSession?.status === 'waiting'}
               >
                 🏳️ Đầu hàng
               </button>
             </div>
             <div className="action-row">
+              {!onlineSession && (
+                <button
+                  className="chess-btn-secondary"
+                  onClick={onOpenSettings}
+                  style={{ flex: 1 }}
+                >
+                  {game.settings.mode === 'standard' ? '⚖️ Chế độ / Cài đặt' : '⚙️ Cài đặt Buff'}
+                </button>
+              )}
               <button
                 className="chess-btn-secondary"
-                onClick={onOpenSettings}
+                onClick={onOpenOnline}
                 style={{ flex: 1 }}
               >
-                ⚙️ Cài đặt Buff
+                🌐 Chơi Online
               </button>
-              <button
-                className="chess-btn-primary"
-                style={{ flex: 1 }}
-                onClick={() => onNewGame(selectedMinutes)}
-              >
-                Ván mới (2 người)
-              </button>
+              {!onlineSession && (
+                <button
+                  className="chess-btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => onNewGame(selectedMinutes)}
+                >
+                  Ván mới
+                </button>
+              )}
             </div>
           </div>
         </>
@@ -540,7 +676,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   style={{ width: 'auto', display: 'inline-flex', gap: 8, marginBottom: 6 }}
                 >
                   <span>
-                    {TIER_LABELS[tier]} ({formatReqProgress(cfg.requirements, cfg.requirements)})
+                    {TIER_LABELS[tier]} ({formatGroupsSummary(cfg)})
                   </span>
                   <span>{cfg.enabled ? `Tối đa ${cfg.max}` : 'Đã tắt'}</span>
                 </div>
