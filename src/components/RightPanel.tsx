@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { OnlineSession } from '../firebase/onlineRoom';
+import { SandboxPanel, type SandboxTool } from './SandboxPanel';
 import {
   BUFF_CATALOG,
   getEffectiveTierConditionGroups,
@@ -98,6 +99,16 @@ interface RightPanelProps {
   onOpenOnline: () => void;
   onLeaveOnline: () => void;
   onStartOnlineMatch?: () => void;
+  sandboxMode?: boolean;
+  sandboxTool?: SandboxTool;
+  onSelectSandboxTool?: (tool: SandboxTool) => void;
+  onToggleSandboxMode?: () => void;
+  onSandboxToggleTurn?: () => void;
+  onSandboxClearBoard?: () => void;
+  onSandboxKingsOnly?: () => void;
+  onSandboxResetBoard?: () => void;
+  onSandboxGiveBuff?: (color: Color, buff: BuffDef) => void;
+  onSandboxClearBuffs?: (color: Color) => void;
 }
 
 const TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
@@ -121,6 +132,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onOpenOnline,
   onLeaveOnline,
   onStartOnlineMatch,
+  sandboxMode = false,
+  sandboxTool = 'play',
+  onSelectSandboxTool,
+  onToggleSandboxMode,
+  onSandboxToggleTurn,
+  onSandboxClearBoard,
+  onSandboxKingsOnly,
+  onSandboxResetBoard,
+  onSandboxGiveBuff,
+  onSandboxClearBuffs,
 }) => {
   const [trayFlipped, setTrayFlipped] = useState(false); // false = Đen trên / Trắng dưới, true = Trắng trên / Đen dưới
   const [hoveredBuff, setHoveredBuff] = useState<BuffDef | null>(null);
@@ -336,6 +357,28 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
       {activeTab === 'play' ? (
         <>
+          {sandboxMode &&
+            onSelectSandboxTool &&
+            onToggleSandboxMode &&
+            onSandboxToggleTurn &&
+            onSandboxClearBoard &&
+            onSandboxKingsOnly &&
+            onSandboxResetBoard &&
+            onSandboxGiveBuff &&
+            onSandboxClearBuffs && (
+              <SandboxPanel
+                tool={sandboxTool}
+                onSelectTool={onSelectSandboxTool}
+                currentTurn={game.turn}
+                onToggleTurn={onSandboxToggleTurn}
+                onClearBoard={onSandboxClearBoard}
+                onKingsOnlyBoard={onSandboxKingsOnly}
+                onResetStandardBoard={onSandboxResetBoard}
+                onGiveBuff={onSandboxGiveBuff}
+                onClearBuffs={onSandboxClearBuffs}
+                onExitSandbox={onToggleSandboxMode}
+              />
+            )}
           {onlineSession && (
             <div
               className="variant-banner info"
@@ -741,6 +784,15 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               >
                 🌐 Chơi Online
               </button>
+              {!onlineSession && onToggleSandboxMode && (
+                <button
+                  className={`chess-btn-secondary${sandboxMode ? ' active' : ''}`}
+                  onClick={onToggleSandboxMode}
+                  style={{ flex: 1 }}
+                >
+                  {sandboxMode ? '🧪 Đang Test' : '🧪 Chế độ Test'}
+                </button>
+              )}
               {!onlineSession && (
                 <button
                   className="chess-btn-primary"

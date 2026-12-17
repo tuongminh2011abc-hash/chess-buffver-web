@@ -17,6 +17,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const navItems = [
     { id: 'play', label: 'Chơi', icon: '♟️' },
+    { id: 'sandbox', label: 'Chế độ Test', icon: '🧪' },
     { id: 'puzzles', label: 'Câu đố', icon: '🧩' },
     { id: 'learn', label: 'Học', icon: '🎓' },
     { id: 'watch', label: 'Xem', icon: '📺' },

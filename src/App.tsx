@@ -17,6 +17,7 @@ import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel'
 import { Sidebar } from './components/Sidebar';
 import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
 import type { Color, UltimateAnimEvent } from './engine/types';
+import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
   createInitialState,
@@ -62,6 +63,8 @@ export function App() {
   const [selectedSquare, setSelectedSquare] = useState<Pos | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [activeNav, setActiveNav] = useState('play');
+  const [sandboxMode, setSandboxMode] = useState(false);
+  const [sandboxTool, setSandboxTool] = useState<SandboxTool>('play');
   const [activeTab, setActiveTab] = useState<'play' | 'rules'>('play');
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -658,7 +661,43 @@ export function App() {
   }, [activeBuffTarget, game]);
 
   const handleSquareClick = (pos: Pos) => {
-    if (viewIndex !== null || game.status !== 'playing' || activeUltimateAnim) return;
+    if (viewIndex !== null || activeUltimateAnim) return;
+
+    // Sandbox Board Editor: place / remove pieces freely
+    if (sandboxMode && sandboxTool !== 'play') {
+      setGame((prev) => {
+        const nextBoard = prev.board.map((row) => [...row]);
+        const existing = nextBoard[pos.r][pos.c];
+        if (sandboxTool === 'erase') {
+          nextBoard[pos.r][pos.c] = null;
+        } else if (
+          existing &&
+          existing.type === sandboxTool.type &&
+          existing.color === sandboxTool.color
+        ) {
+          nextBoard[pos.r][pos.c] = null;
+        } else {
+          nextBoard[pos.r][pos.c] = {
+            id: `sb_${sandboxTool.color}_${sandboxTool.type}_${Date.now()}_${Math.random()
+              .toString(36)
+              .slice(2, 6)}`,
+            type: sandboxTool.type,
+            color: sandboxTool.color,
+          };
+        }
+        return {
+          ...prev,
+          board: nextBoard,
+          status: 'playing',
+          result: null,
+          kingCaptured: { w: false, b: false },
+        };
+      });
+      setSelectedSquare(null);
+      return;
+    }
+
+    if (game.status !== 'playing') return;
     if (game.pendingPromotion || game.pendingBuffDraft) return;
     if (onlineSession) {
       if (onlineSession.status !== 'playing') {
@@ -1182,6 +1221,97 @@ export function App() {
     setActiveBuffTarget({ instanceId: inst.instanceId, def, step: 1 });
   };
 
+  const handleToggleSandboxMode = () => {
+    if (onlineSession) {
+      triggerToast('⚠️ Hãy thoát phòng Online trước khi vào Chế độ Test!');
+      return;
+    }
+    setSandboxMode((prev) => {
+      const next = !prev;
+      setActiveNav(next ? 'sandbox' : 'play');
+      setSandboxTool('play');
+      setSelectedSquare(null);
+      setActiveBuffTarget(null);
+      if (next) {
+        setActiveTab('play');
+        triggerToast('🧪 Đã bật Chế độ Test (Sandbox)!');
+      }
+      return next;
+    });
+  };
+
+  const handleSandboxToggleTurn = () => {
+    setGame((prev) => ({
+      ...prev,
+      turn: opposite(prev.turn),
+      status: 'playing',
+      result: null,
+    }));
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+  };
+
+  const handleSandboxClearBoard = () => {
+    setGame((prev) => ({
+      ...prev,
+      board: Array.from({ length: 8 }, () => Array(8).fill(null)),
+      status: 'playing',
+      result: null,
+      lastMove: null,
+      kingCaptured: { w: false, b: false },
+    }));
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+  };
+
+  const handleSandboxKingsOnly = () => {
+    const empty = Array.from({ length: 8 }, () => Array(8).fill(null));
+    empty[7][4] = { id: `sb_wk_${Date.now()}`, type: 'k', color: 'w' };
+    empty[0][4] = { id: `sb_bk_${Date.now()}`, type: 'k', color: 'b' };
+    setGame((prev) => ({
+      ...prev,
+      board: empty,
+      status: 'playing',
+      result: null,
+      lastMove: null,
+      kingCaptured: { w: false, b: false },
+    }));
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+  };
+
+  const handleSandboxGiveBuff = (color: Color, buff: BuffDef) => {
+    setGame((prev) => ({
+      ...prev,
+      status: 'playing',
+      result: null,
+      buffs: {
+        ...prev.buffs,
+        [color]: [
+          ...prev.buffs[color],
+          {
+            instanceId: `sb_${buff.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            defId: buff.id,
+            used: false,
+          },
+        ],
+      },
+    }));
+    triggerToast(`🧪 Đã thêm "${buff.name}" cho ${color === 'w' ? 'Trắng' : 'Đen'}!`);
+  };
+
+  const handleSandboxClearBuffs = (color: Color) => {
+    setGame((prev) => ({
+      ...prev,
+      buffs: {
+        ...prev.buffs,
+        [color]: [],
+      },
+    }));
+    setActiveBuffTarget(null);
+    triggerToast(`🗑️ Đã xóa hết Buff của ${color === 'w' ? 'Trắng' : 'Đen'}.`);
+  };
+
   const handleNewGame = (minutes: number | null, customSettings?: GameSettings) => {
     setSelectedMinutes(minutes);
     const sec = minutes === null ? null : minutes * 60;
@@ -1362,10 +1492,26 @@ export function App() {
       <Sidebar
         activeNav={activeNav}
         onSelectNav={(nav) => {
-          setActiveNav(nav);
-          if (nav !== 'play') {
-            triggerToast('Bản Demo hiện đang tập trung vào chế độ Chơi cờ 2 người.');
+          if (nav === 'sandbox') {
+            if (onlineSession) {
+              triggerToast('⚠️ Hãy thoát phòng Online trước khi vào Chế độ Test!');
+              return;
+            }
+            setSandboxMode(true);
+            setActiveNav('sandbox');
+            setActiveTab('play');
+            setViewIndex(null);
+            triggerToast('🧪 Đã bật Chế độ Test (Sandbox)!');
+            return;
           }
+          if (nav === 'play') {
+            setSandboxMode(false);
+            setSandboxTool('play');
+            setActiveNav('play');
+            return;
+          }
+          setActiveNav(nav);
+          triggerToast('Bản Demo hiện đang tập trung vào Chơi cờ 2 người và Chế độ Test.');
         }}
         soundEnabled={soundEnabled}
         onToggleSound={() => {
@@ -1658,6 +1804,16 @@ export function App() {
             triggerToast('Đã rời phòng Online.');
           }}
           onStartOnlineMatch={handleStartOnlineMatch}
+          sandboxMode={sandboxMode}
+          sandboxTool={sandboxTool}
+          onSelectSandboxTool={setSandboxTool}
+          onToggleSandboxMode={handleToggleSandboxMode}
+          onSandboxToggleTurn={handleSandboxToggleTurn}
+          onSandboxClearBoard={handleSandboxClearBoard}
+          onSandboxKingsOnly={handleSandboxKingsOnly}
+          onSandboxResetBoard={() => handleNewGame(selectedMinutes)}
+          onSandboxGiveBuff={handleSandboxGiveBuff}
+          onSandboxClearBuffs={handleSandboxClearBuffs}
         />
       </main>
 

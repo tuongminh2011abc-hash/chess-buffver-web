@@ -1,0 +1,182 @@
+import React, { useState } from 'react';
+import { BUFF_CATALOG } from '../engine/buffs';
+import type { BuffDef, BuffTier, Color, PieceType } from '../engine/types';
+import { ChessPieceSvg } from './ChessPieces';
+
+export type SandboxTool = 'play' | 'erase' | { type: PieceType; color: Color };
+
+interface SandboxPanelProps {
+  tool: SandboxTool;
+  onSelectTool: (tool: SandboxTool) => void;
+  currentTurn: Color;
+  onToggleTurn: () => void;
+  onClearBoard: () => void;
+  onKingsOnlyBoard: () => void;
+  onResetStandardBoard: () => void;
+  onGiveBuff: (color: Color, buff: BuffDef) => void;
+  onClearBuffs: (color: Color) => void;
+  onExitSandbox: () => void;
+}
+
+const PIECE_TYPES: PieceType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
+
+const TIER_FILTERS: { id: 'all' | BuffTier; label: string }[] = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'ultimate', label: 'Tối thượng' },
+  { id: 'rare', label: 'Cao cấp' },
+  { id: 'uncommon', label: 'Trung cấp' },
+  { id: 'common', label: 'Sơ cấp' },
+];
+
+const TIER_ORDER: Record<BuffTier, number> = {
+  ultimate: 0,
+  rare: 1,
+  uncommon: 2,
+  common: 3,
+};
+
+export const SandboxPanel: React.FC<SandboxPanelProps> = ({
+  tool,
+  onSelectTool,
+  currentTurn,
+  onToggleTurn,
+  onClearBoard,
+  onKingsOnlyBoard,
+  onResetStandardBoard,
+  onGiveBuff,
+  onClearBuffs,
+  onExitSandbox,
+}) => {
+  const [buffTargetColor, setBuffTargetColor] = useState<Color>(currentTurn);
+  const [tierFilter, setTierFilter] = useState<'all' | BuffTier>('all');
+
+  const allBuffs = Object.values(BUFF_CATALOG)
+    .filter((b) => tierFilter === 'all' || b.tier === tierFilter)
+    .sort((a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier]);
+
+  const isPieceSelected = (type: PieceType, color: Color) =>
+    typeof tool === 'object' && tool.type === type && tool.color === color;
+
+  return (
+    <div className="sandbox-panel">
+      <div className="sandbox-header">
+        <div>
+          <div className="sandbox-title">🧪 Chế độ Test (Sandbox)</div>
+          <div className="sandbox-sub">Tự do đặt/thu hồi quân &amp; chọn bất kỳ Buff nào</div>
+        </div>
+        <button className="sandbox-exit-btn" onClick={onExitSandbox}>
+          ✖ Thoát
+        </button>
+      </div>
+
+      {/* Tool mode selector */}
+      <div className="sandbox-section">
+        <div className="sandbox-section-label">1. Công cụ bàn cờ</div>
+        <div className="sandbox-mode-row">
+          <button
+            className={`sandbox-tool-btn${tool === 'play' ? ' active' : ''}`}
+            onClick={() => onSelectTool('play')}
+          >
+            🖱️ Di chuyển / Tung chiêu
+          </button>
+          <button
+            className={`sandbox-tool-btn danger${tool === 'erase' ? ' active' : ''}`}
+            onClick={() => onSelectTool('erase')}
+          >
+            🗑️ Thu hồi quân
+          </button>
+        </div>
+
+        {/* Piece palette */}
+        <div className="sandbox-piece-grid">
+          {(['w', 'b'] as Color[]).map((color) =>
+            PIECE_TYPES.map((type) => (
+              <button
+                key={`${color}-${type}`}
+                className={`sandbox-piece-btn${isPieceSelected(type, color) ? ' active' : ''}`}
+                onClick={() => onSelectTool({ type, color })}
+                title={`Đặt ${color === 'w' ? 'Trắng' : 'Đen'} (${type.toUpperCase()})`}
+              >
+                <ChessPieceSvg type={type} color={color} />
+              </button>
+            ))
+          )}
+        </div>
+
+        {/* Quick board actions */}
+        <div className="sandbox-quick-row">
+          <button className="sandbox-mini-btn" onClick={onToggleTurn}>
+            🔄 Lượt: <strong>{currentTurn === 'w' ? 'Trắng' : 'Đen'}</strong>
+          </button>
+          <button className="sandbox-mini-btn" onClick={onKingsOnlyBoard}>
+            👑 Chỉ 2 Vua
+          </button>
+          <button className="sandbox-mini-btn" onClick={onClearBoard}>
+            🧹 Xóa sạch
+          </button>
+          <button className="sandbox-mini-btn" onClick={onResetStandardBoard}>
+            ♟️ Xếp chuẩn
+          </button>
+        </div>
+      </div>
+
+      {/* Unlimited Buff Armory */}
+      <div className="sandbox-section sandbox-armory">
+        <div className="sandbox-armory-head">
+          <div className="sandbox-section-label">2. Kho Buff (Không điều kiện)</div>
+          <div className="sandbox-color-switch">
+            <button
+              className={`sandbox-color-pill${buffTargetColor === 'w' ? ' active' : ''}`}
+              onClick={() => setBuffTargetColor('w')}
+            >
+              ⚪ Trắng
+            </button>
+            <button
+              className={`sandbox-color-pill${buffTargetColor === 'b' ? ' active' : ''}`}
+              onClick={() => setBuffTargetColor('b')}
+            >
+              ⚫ Đen
+            </button>
+            <button
+              className="sandbox-color-pill danger"
+              onClick={() => onClearBuffs(buffTargetColor)}
+              title="Xóa hết buff của phe đang chọn"
+            >
+              🗑️
+            </button>
+          </div>
+        </div>
+
+        <div className="sandbox-tier-tabs">
+          {TIER_FILTERS.map((tf) => (
+            <button
+              key={tf.id}
+              className={`sandbox-tier-tab${tierFilter === tf.id ? ' active' : ''}`}
+              onClick={() => setTierFilter(tf.id)}
+            >
+              {tf.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="sandbox-buff-list">
+          {allBuffs.map((buff) => (
+            <button
+              key={buff.id}
+              className={`sandbox-buff-item tier-${buff.tier}`}
+              onClick={() => onGiveBuff(buffTargetColor, buff)}
+              title={buff.description}
+            >
+              <span className="sandbox-buff-icon">{buff.icon}</span>
+              <span className="sandbox-buff-info">
+                <span className="sandbox-buff-name">{buff.name}</span>
+                <span className="sandbox-buff-desc">{buff.shortDesc}</span>
+              </span>
+              <span className="sandbox-buff-add">+ Thêm</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

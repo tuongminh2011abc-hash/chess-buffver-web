@@ -125,8 +125,8 @@ function DetailedMeteorSvg({ isGhost = false, ghostIdx = 0 }: { isGhost?: boolea
         </linearGradient>
       </defs>
 
-      {/* Rotated -45deg so tail streams top-right (+X, -Y) behind the falling meteor */}
-      <g transform="rotate(-45 60 60)">
+      {/* Rotated +135deg so head points down-left (direction of travel) and tail streams up-right behind it */}
+      <g transform="rotate(135 60 60)">
         {!isGhost && (
           <>
             {/* Billowing dark smoke plumes behind the flame */}
@@ -237,6 +237,76 @@ function DetailedMeteorSvg({ isGhost = false, ghostIdx = 0 }: { isGhost?: boolea
           </>
         )}
       </g>
+    </svg>
+  );
+}
+
+function DetailedImpactCrackSvg({ variant }: { variant: 'meteor' | 'lightning' }) {
+  const isLightning = variant === 'lightning';
+  const outerStroke = isLightning ? '#f59e0b' : '#ea580c';
+  const innerStroke = isLightning ? '#fef08a' : '#fde047';
+  const pitFill = isLightning ? '#1e1b4b' : '#1c0a00';
+  const coreFill = isLightning ? '#ffffff' : '#f97316';
+
+  return (
+    <svg viewBox="0 0 120 120" className="vfx-svg-full vfx-meteor-crater">
+      <defs>
+        <radialGradient id={`crackPit-${variant}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={coreFill} stopOpacity="0.9" />
+          <stop offset="45%" stopColor={pitFill} stopOpacity="0.95" />
+          <stop offset="100%" stopColor={pitFill} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {/* Shaded scorched impact pit */}
+      <circle cx="60" cy="60" r="34" fill={`url(#crackPit-${variant})`} />
+      <ellipse cx="60" cy="60" r="18" rx="18" ry="15" fill={pitFill} stroke="#1c1917" strokeWidth="2.5" />
+
+      {/* Dark ink-outline jagged cracks */}
+      <path
+        d="M60 44 L54 22 L44 10 M54 22 L66 14
+           M60 76 L67 96 L78 110 M67 96 L53 106
+           M44 58 L22 50 L8 58 M22 50 L14 36
+           M76 62 L98 70 L112 62 M98 70 L106 84
+           M48 48 L28 28 L18 18
+           M72 48 L92 28 L104 20
+           M48 72 L28 92 L16 102
+           M72 72 L92 92 L102 104"
+        stroke="#1c1917"
+        strokeWidth="5.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      {/* Glowing outer magma / electric fissures */}
+      <path
+        d="M60 44 L54 22 L44 10 M54 22 L66 14
+           M60 76 L67 96 L78 110 M67 96 L53 106
+           M44 58 L22 50 L8 58 M22 50 L14 36
+           M76 62 L98 70 L112 62 M98 70 L106 84
+           M48 48 L28 28 L18 18
+           M72 48 L92 28 L104 20
+           M48 72 L28 92 L16 102
+           M72 72 L92 92 L102 104"
+        stroke={outerStroke}
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      {/* Bright inner core veins */}
+      <path
+        d="M60 46 L55 26 M60 74 L66 92 M46 58 L26 52 M74 62 L94 68 M49 49 L32 32 M71 49 L88 32 M49 71 L32 88 M71 71 L88 88"
+        stroke={innerStroke}
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        fill="none"
+      />
+      {/* Scattered rock shards around rim */}
+      <polygon points="34,39 39,35 41,41" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
+      <polygon points="82,36 88,39 84,44" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
+      <polygon points="36,80 42,84 35,87" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
+      <polygon points="80,81 86,78 85,86" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
+      <circle cx="60" cy="60" r="6" fill={innerStroke} opacity="0.85" />
     </svg>
   );
 }
@@ -501,24 +571,10 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                 />
               ))}
 
-              <svg viewBox="0 0 120 120" className="vfx-svg-full vfx-meteor-crater">
-                <circle cx="60" cy="60" r="24" fill="#1c0a00" stroke="#ea580c" strokeWidth="3.2" />
-                <circle cx="60" cy="60" r="14" fill="#090300" />
-                <path
-                  d="M60 36 L55 8 M60 84 L67 112 M36 60 L6 52 M84 60 L114 68 M44 44 L16 18 M76 44 L106 16 M44 76 L18 104 M76 76 L104 106"
-                  stroke="#f97316"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <path
-                  d="M60 40 L57 18 M44 44 L26 26 M76 76 L96 96"
-                  stroke="#fde047"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-              </svg>
+              {/* ~1.5x1.5 square detailed scorched crack */}
+              <div style={{ position: 'relative', width: '52%', height: '52%' }}>
+                <DetailedImpactCrackSvg variant="meteor" />
+              </div>
             </div>
 
             {/* Viewport-level Portal so the meteor flies freely from outside the board/panel into the target */}
@@ -714,7 +770,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         );
       })()}
 
-      {/* 6. CELESTIAL JUDGMENT — Full-viewport Sky Lightning Bolt & Shockwave */}
+      {/* 6. CELESTIAL JUDGMENT — Full-viewport Sky Lightning Bolt, Splash Particles & 1.5x1.5 Crack */}
       {event.type === 'celestial_judgment' && event.celestialJudgment && (() => {
         const t = toBoardPercent(event.celestialJudgment.targetPos, flipped);
         const portalStyle = getPortalTargetStyle(event.celestialJudgment.targetPos);
@@ -724,29 +780,56 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
               style={{
                 left: `${t.x}%`,
                 top: `${t.y}%`,
-                width: '34%',
-                height: '34%',
+                width: '38%',
+                height: '38%',
                 transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"
             >
               <div className="vfx-meteor-impact-flash" style={{ background: 'radial-gradient(circle, #ffffff, #fde047 50%, transparent 75%)' }} />
               <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ borderColor: '#fde047' }} />
-              {RADIAL_SPARKS_12.map((sp, i) => (
+              <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ borderColor: '#a5f3fc' }} />
+
+              {/* Splashing electric & debris particles */}
+              {IMPACT_PARTICLES.map((pt, i) => (
                 <span
                   key={i}
-                  className="vfx-radial-spark gold"
+                  className={`vfx-impact-particle ${pt.isHot ? 'lightning' : 'rock'}`}
                   style={
                     {
-                      '--px': sp.px,
-                      '--py': sp.py,
-                      width: sp.size,
-                      height: sp.size,
-                      animationDelay: `${0.12 + parseFloat(sp.delay)}s`,
+                      '--px': pt.px,
+                      '--py': pt.py,
+                      '--prot': pt.prot,
+                      width: pt.psize,
+                      height: pt.psize,
+                      animationDelay: `${0.08 + parseFloat(pt.pdelay)}s`,
                     } as React.CSSProperties
                   }
                 />
               ))}
+
+              {/* Rising electric sparks */}
+              {RISING_EMBERS.map((em, i) => (
+                <span
+                  key={i}
+                  className="vfx-rising-ember lightning"
+                  style={
+                    {
+                      left: em.left,
+                      top: em.top,
+                      width: em.size,
+                      height: em.size,
+                      '--dx': em.dx,
+                      animationDelay: `${0.18 + i * 0.045}s`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+
+              {/* ~1.5x1.5 square detailed lightning-scorched crack */}
+              <div style={{ position: 'relative', width: '54%', height: '54%' }}>
+                <DetailedImpactCrackSvg variant="lightning" />
+              </div>
             </div>
 
             {portalStyle &&
