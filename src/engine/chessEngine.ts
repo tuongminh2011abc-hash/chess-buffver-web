@@ -593,6 +593,17 @@ export function refreshCheckAndStatus(state: GameState): GameState {
     }
     if (!hasSafe) {
       next.isCheckmateIgnoreKing = true;
+      const attacker = opposite(next.turn);
+      if (
+        next.kingCaptured[attacker] &&
+        (next.kingLostMoves?.[attacker] ?? 0) <= 15
+      ) {
+        next.status = 'finished';
+        next.result = {
+          winner: 'draw',
+          reason: `Hòa! ${attacker === 'w' ? 'Trắng' : 'Đen'} (đã mất Vua) chiếu hết đối phương trong vòng 15 nước!`,
+        };
+      }
     }
   }
 

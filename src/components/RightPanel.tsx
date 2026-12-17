@@ -766,7 +766,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <strong>Luật Vua đặc biệt:</strong> Khi bị chiếu vẫn phải cứu Vua. Nhưng nếu bị <strong>chiếu hết</strong>, Vua không được đi và bạn được quyền đi quân khác.
             </li>
             <li>
-              <strong>Mất Vua:</strong> Nếu Vua bị ăn, Vua biến mất và bên bị ăn Vua sẽ <strong>mất toàn bộ Buff</strong> đang sở hữu, <strong>tất cả điều kiện nhận Buff tăng thêm 1 Tốt</strong>, và chỉ được đi thêm tối đa <strong>15 nước</strong> (tới nước thứ 16 tự động thua). (Ăn Vua không nhận Buff).
+              <strong>Mất Vua:</strong> Nếu Vua bị ăn, Vua biến mất và bên bị ăn Vua sẽ <strong>mất toàn bộ Buff</strong> đang sở hữu, <strong>tất cả điều kiện nhận Buff tăng thêm 1 Tốt</strong>, và chỉ được đi thêm tối đa <strong>15 nước</strong> (tới nước thứ 16 tự động thua; nếu chiếu hết được đối phương trong 15 nước này thì ván cờ <strong>Hòa</strong>). (Ăn Vua không nhận Buff).
             </li>
             <li>
               <strong>Luật hòa:</strong> Bỏ luật hòa thiếu quân và stalemate. Chỉ hòa khi thỏa thuận, lặp thế cờ 3 lần hoặc luật 50 nước.
