@@ -104,9 +104,9 @@ export function App() {
       setTimeout(() => sound.sacrificeShatter(), 850);
       setTimeout(() => sound.queenTransform(), 1350);
     } else if (anim.type === 'meteor_strike') {
-      duration = 1550;
+      duration = 1750;
       sound.meteorIncoming();
-      setTimeout(() => sound.meteorImpact(), 780);
+      setTimeout(() => sound.meteorImpact(), 720);
     } else if (anim.type === 'queen_immortal') {
       duration = 1600;
       sound.immortalTrigger();

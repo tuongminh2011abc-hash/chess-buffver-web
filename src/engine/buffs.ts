@@ -474,8 +474,8 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'rare',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Xe ăn quân rồi lùi lại 1 ô',
-    description: 'Chủ động (Tốn lượt): Xe tiêu diệt 1 quân địch trên đường thẳng.',
+    shortDesc: 'Xe ăn ngay 1 quân trên đường thẳng (giữ nguyên vị trí)',
+    description: 'Chủ động (Tốn lượt): Xe tiêu diệt ngay 1 quân địch trên đường thẳng mà vẫn giữ nguyên vị trí.',
     icon: '🚜',
   },
   queen_blink: {

@@ -1092,25 +1092,160 @@ body,
 }
 
 @keyframes vfxMeteorFall {
-  0% { transform: translate(420px, -420px) scale(2.4); opacity: 0.2; }
-  12% { opacity: 1; }
-  48% { transform: translate(0, 0) scale(1.05); opacity: 1; }
-  58% { transform: translate(0, 0) scale(0.2); opacity: 0; }
-  100% { opacity: 0; }
+  0% {
+    transform: translate(95vw, -95vh) scale(2.3);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  42% {
+    transform: translate(0, 0) scale(1.08);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(0, 0) scale(0.18);
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
-@keyframes vfxMeteorTrail {
-  0% { transform: translate(420px, -420px) scale(2.0); opacity: 0; }
-  18% { opacity: 0.55; }
-  48% { transform: translate(0, 0) scale(0.8); opacity: 0.45; }
-  60% { opacity: 0; }
+@keyframes vfxMeteorGhost {
+  0% {
+    transform: translate(95vw, -95vh) scale(2.1);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.65;
+  }
+  42% {
+    transform: translate(0, 0) scale(0.95);
+    opacity: 0.45;
+  }
+  49% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes vfxMeteorFlightSpark {
+  0% {
+    transform: translate(calc(95vw + var(--sx, 0px)), calc(-95vh + var(--sy, 0px))) scale(1.3);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  42% {
+    transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(0.5);
+    opacity: 0.85;
+  }
+  55% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes vfxMeteorFlameFlicker {
+  0%, 100% { transform: scaleX(1) scaleY(1); opacity: 0.88; }
+  50% { transform: scaleX(1.16) scaleY(0.86); opacity: 1; }
+}
+
+@keyframes vfxMeteorLockReticle {
+  0% { transform: scale(1.45) rotate(0deg); opacity: 0; }
+  14% { transform: scale(1.0) rotate(45deg); opacity: 0.95; }
+  40% { transform: scale(0.85) rotate(135deg); opacity: 1; }
+  45%, 100% { transform: scale(0.4) rotate(160deg); opacity: 0; }
+}
+
+@keyframes vfxMeteorImpactFlash {
+  0%, 40% { transform: scale(0.1); opacity: 0; }
+  44% { transform: scale(1.65); opacity: 1; }
+  64% { transform: scale(2.2); opacity: 0; }
   100% { opacity: 0; }
 }
 
 @keyframes vfxMeteorShockwave {
-  0%, 50% { transform: scale(0.15); opacity: 0; }
-  60% { transform: scale(0.5); opacity: 1; }
-  100% { transform: scale(1.55); opacity: 0; }
+  0%, 41% { transform: scale(0.12); opacity: 0; }
+  48% { transform: scale(0.65); opacity: 1; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+@keyframes vfxMeteorShockwave2 {
+  0%, 44% { transform: scale(0.1); opacity: 0; }
+  52% { transform: scale(0.55); opacity: 0.9; }
+  100% { transform: scale(2.35); opacity: 0; }
+}
+
+@keyframes vfxImpactParticle {
+  0%, 41% {
+    transform: translate(0, 0) rotate(0deg) scale(0.2);
+    opacity: 0;
+  }
+  44% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--px, 40px), var(--py, -40px)) rotate(var(--prot, 180deg)) scale(0.15);
+    opacity: 0;
+  }
+}
+
+@keyframes vfxRisingEmber {
+  0% {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx, 12px), -68px) scale(0.1);
+    opacity: 0;
+  }
+}
+
+@keyframes vfxRadialSpark {
+  0% {
+    transform: translate(0, 0) scale(0.3);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--px, 30px), var(--py, -30px)) scale(0.1);
+    opacity: 0;
+  }
+}
+
+@keyframes vfxVoidParticle {
+  0% {
+    transform: translate(var(--px, 40px), var(--py, -40px)) scale(1.1);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(0, 0) scale(0.1);
+    opacity: 0;
+  }
+}
+
+@keyframes vfxLightningBolt {
+  0% { opacity: 0; transform: scaleY(0.15); transform-origin: top center; }
+  10% { opacity: 1; transform: scaleY(1); }
+  22% { opacity: 0.25; }
+  30% { opacity: 1; }
+  55% { opacity: 0.7; }
+  100% { opacity: 0; transform: scaleY(1); }
 }
 
 @keyframes vfxImmortalPulse {
@@ -1164,15 +1299,167 @@ body,
 }
 
 .vfx-meteor-fall {
-  animation: vfxMeteorFall 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  position: absolute;
+  width: 82px;
+  height: 82px;
+  filter: drop-shadow(0 0 20px #f97316) drop-shadow(0 0 38px #ef4444);
+  animation: vfxMeteorFall 1.75s cubic-bezier(0.25, 0.9, 0.35, 1) forwards;
+  z-index: 6;
+}
+
+.vfx-meteor-rock-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.vfx-meteor-flame-outer {
+  transform-origin: 60px 60px;
+  animation: vfxMeteorFlameFlicker 0.14s ease-in-out infinite;
+}
+
+.vfx-meteor-flame-inner {
+  transform-origin: 60px 60px;
+  animation: vfxMeteorFlameFlicker 0.1s ease-in-out infinite reverse;
+}
+
+.vfx-meteor-ghost {
+  position: absolute;
+  width: 78px;
+  height: 78px;
+  pointer-events: none;
+}
+
+.vfx-meteor-ghost-1 {
+  filter: blur(2px) drop-shadow(0 0 14px #f97316);
+  animation: vfxMeteorGhost 1.75s cubic-bezier(0.25, 0.9, 0.35, 1) 0.032s forwards;
+  z-index: 5;
+}
+
+.vfx-meteor-ghost-2 {
+  filter: blur(4px) drop-shadow(0 0 18px #ea580c);
+  animation: vfxMeteorGhost 1.75s cubic-bezier(0.25, 0.9, 0.35, 1) 0.065s forwards;
+  opacity: 0.7;
+  z-index: 4;
+}
+
+.vfx-meteor-ghost-3 {
+  filter: blur(6px) drop-shadow(0 0 22px #b91c1c);
+  animation: vfxMeteorGhost 1.75s cubic-bezier(0.25, 0.9, 0.35, 1) 0.1s forwards;
+  opacity: 0.45;
+  z-index: 3;
+}
+
+.vfx-meteor-flight-spark {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #fef08a, #f97316 65%, transparent);
+  box-shadow: 0 0 8px #fb923c;
+  animation: vfxMeteorFlightSpark 1.75s cubic-bezier(0.25, 0.9, 0.35, 1) forwards;
+  z-index: 5;
+}
+
+.vfx-meteor-lock-reticle {
+  position: absolute;
+  inset: 12%;
+  width: 76%;
+  height: 76%;
+  animation: vfxMeteorLockReticle 1.75s ease-out forwards;
+  z-index: 2;
+}
+
+.vfx-meteor-impact-flash {
+  position: absolute;
+  inset: 6%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #ffffff, #fde047 35%, #f97316 65%, transparent 80%);
+  filter: blur(4px);
+  animation: vfxMeteorImpactFlash 1.75s ease-out forwards;
+  z-index: 7;
 }
 
 .vfx-meteor-shockwave {
-  animation: vfxMeteorShockwave 1.5s ease-out forwards;
+  animation: vfxMeteorShockwave 1.75s ease-out forwards;
+}
+
+.vfx-meteor-ring-2 {
+  position: absolute;
+  inset: 4px;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(254, 240, 138, 0.85);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.7);
+}
+
+.vfx-meteor-shockwave-2 {
+  animation: vfxMeteorShockwave2 1.75s ease-out forwards;
 }
 
 .vfx-meteor-crater {
-  animation: vfxMeteorShockwave 1.5s ease-out forwards;
+  animation: vfxMeteorShockwave 1.75s ease-out forwards;
+}
+
+.vfx-impact-particle {
+  position: absolute;
+  border-radius: 2px;
+  animation: vfxImpactParticle 1.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 8;
+}
+
+.vfx-impact-particle.hot {
+  border-radius: 9999px;
+  background: radial-gradient(circle, #fef08a, #f97316);
+  box-shadow: 0 0 10px #f97316, 0 0 18px #ef4444;
+}
+
+.vfx-impact-particle.rock {
+  background: linear-gradient(135deg, #7c2d12, #292524);
+  border: 1px solid #f97316;
+  box-shadow: 0 0 6px rgba(249, 115, 22, 0.6);
+}
+
+.vfx-rising-ember {
+  position: absolute;
+  border-radius: 9999px;
+  background: #fde047;
+  box-shadow: 0 0 8px #f97316;
+  animation: vfxRisingEmber 1.05s ease-out forwards;
+  z-index: 8;
+}
+
+.vfx-radial-spark {
+  position: absolute;
+  border-radius: 9999px;
+  animation: vfxRadialSpark 0.9s ease-out forwards;
+  z-index: 8;
+}
+
+.vfx-radial-spark.gold {
+  background: #fef08a;
+  box-shadow: 0 0 10px #fbbf24;
+}
+
+.vfx-radial-spark.cyan {
+  background: #a5f3fc;
+  box-shadow: 0 0 10px #22d3ee;
+}
+
+.vfx-radial-spark.rose {
+  background: #fecdd3;
+  box-shadow: 0 0 10px #f43f5e;
+}
+
+.vfx-void-particle {
+  position: absolute;
+  border-radius: 9999px;
+  background: #e879f9;
+  box-shadow: 0 0 10px #a855f7;
+  animation: vfxVoidParticle 1.2s ease-in forwards;
+  z-index: 8;
+}
+
+.vfx-lightning-bolt {
+  animation: vfxLightningBolt 1.5s ease-out forwards;
+  z-index: 8;
 }
 
 .vfx-immortal-pulse {
@@ -1348,13 +1635,26 @@ body,
 
 
 @keyframes vfxBoardShake {
-  0%, 42%, 100% { transform: translate(0, 0) rotate(0deg); }
-  46% { transform: translate(-7px, 5px) rotate(-0.7deg); }
-  50% { transform: translate(8px, -6px) rotate(0.7deg); }
-  54% { transform: translate(-6px, -4px) rotate(-0.5deg); }
-  58% { transform: translate(5px, 5px) rotate(0.4deg); }
-  62% { transform: translate(-4px, 2px) rotate(-0.25deg); }
-  68% { transform: translate(2px, -2px) rotate(0.15deg); }
+  0%, 10%, 100% { transform: translate(0, 0) rotate(0deg); }
+  14% { transform: translate(-8px, 6px) rotate(-0.8deg); }
+  19% { transform: translate(9px, -7px) rotate(0.8deg); }
+  25% { transform: translate(-7px, -5px) rotate(-0.6deg); }
+  32% { transform: translate(6px, 5px) rotate(0.45deg); }
+  40% { transform: translate(-4px, 3px) rotate(-0.3deg); }
+  50% { transform: translate(3px, -2px) rotate(0.15deg); }
+  62% { transform: translate(-1px, 1px) rotate(0deg); }
+}
+
+@keyframes vfxBoardShakeHeavy {
+  0%, 40%, 100% { transform: translate(0, 0) rotate(0deg); }
+  42% { transform: translate(-12px, 9px) rotate(-1.2deg); }
+  45% { transform: translate(13px, -10px) rotate(1.1deg); }
+  48% { transform: translate(-10px, -8px) rotate(-0.9deg); }
+  52% { transform: translate(9px, 8px) rotate(0.75deg); }
+  56% { transform: translate(-7px, 5px) rotate(-0.5deg); }
+  61% { transform: translate(5px, -4px) rotate(0.35deg); }
+  67% { transform: translate(-3px, 3px) rotate(-0.2deg); }
+  74% { transform: translate(2px, -2px) rotate(0.1deg); }
 }
 
 @keyframes vfxLightningDash {
@@ -1365,7 +1665,12 @@ body,
 
 .board-wrapper.vfx-shake,
 .chess-board.vfx-shake {
-  animation: vfxBoardShake 1.55s ease-out;
+  animation: vfxBoardShake 1.5s ease-out;
+}
+
+.board-wrapper.vfx-shake-heavy,
+.chess-board.vfx-shake-heavy {
+  animation: vfxBoardShakeHeavy 1.75s ease-out;
 }
 
 .vfx-frenzy-3x3-follow {

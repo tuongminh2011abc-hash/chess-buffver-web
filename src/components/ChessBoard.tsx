@@ -157,7 +157,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   return (
     <div
-      className={`board-wrapper${activeUltimateAnim?.type === 'meteor_strike' ? ' vfx-shake' : ''}`}
+      className={`board-wrapper${
+        activeUltimateAnim?.type === 'meteor_strike'
+          ? ' vfx-shake-heavy'
+          : activeUltimateAnim?.type === 'celestial_judgment'
+            ? ' vfx-shake'
+            : ''
+      }`}
       onContextMenu={handleContextMenu}
     >
       <div ref={boardRef} className="board-grid">

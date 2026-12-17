@@ -1659,13 +1659,8 @@ export function executeRookRampage(
   const captured = nextBoard[targetPos.r][targetPos.c];
   if (!rook || !captured) return state;
 
-  const dr = Math.sign(targetPos.r - rookPos.r);
-  const dc = Math.sign(targetPos.c - rookPos.c);
-  const retreatPos: Pos = { r: targetPos.r - dr, c: targetPos.c - dc };
-
-  nextBoard[rookPos.r][rookPos.c] = null;
+  // Destroy the enemy piece on the straight line while keeping the rook in place
   nextBoard[targetPos.r][targetPos.c] = null;
-  nextBoard[retreatPos.r][retreatPos.c] = rook;
 
   const nextCapturedBy = {
     w: [...state.capturedBy.w],
@@ -1679,11 +1674,11 @@ export function executeRookRampage(
     nextBoard,
     nextBuffs,
     nextCapturedBy,
-    `[Càn Quét x${posToAlgebraic(targetPos)}→${posToAlgebraic(retreatPos)}]`,
+    `[Càn Quét x${posToAlgebraic(targetPos)}]`,
     BUFF_CATALOG.rook_rampage.name,
     true,
     captured,
-    { from: rookPos, to: retreatPos }
+    { from: rookPos, to: targetPos }
   );
 }
 
