@@ -1467,13 +1467,28 @@ body,
   display: none !important;
 }
 
+.simplified-side-docks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-self: stretch;
+  padding: 28px 0 4px 0;
+  gap: 12px;
+  min-width: 52px;
+}
+
 .simplified-skill-dock {
   display: flex;
+  flex-direction: column;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  min-height: 54px;
+  gap: 8px;
+  padding: 4px;
+  max-height: 46%;
+}
+
+.simplified-skill-dock.bottom-side {
+  justify-content: flex-end;
 }
 
 .skill-square-tile {
