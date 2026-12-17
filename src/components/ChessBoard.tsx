@@ -209,30 +209,84 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
                 {isKingInCheckHere && <div className="check-glow" />}
 
-                {/* Permanent Celestial Judgment cracked-earth mark */}
+                {/* Permanent Celestial Judgment 3D shattered-earth mark */}
                 {sanctifiedSquares?.some((sq) => sq.r === r && sq.c === c) && (
                   <svg
-                    viewBox="0 0 100 100"
+                    viewBox="0 0 200 200"
                     className="vfx-target-svg"
-                    style={{ zIndex: 8, padding: 0 }}
+                    style={{ zIndex: 8, padding: 0, overflow: 'visible' }}
                   >
-                    <rect x="2" y="2" width="96" height="96" fill="rgba(28, 25, 23, 0.34)" />
+                    <defs>
+                      <radialGradient id={`sanctScorch-${r}-${c}`} cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stopColor="#09090b" stopOpacity="0.72" />
+                        <stop offset="60%" stopColor="#18181b" stopOpacity="0.32" />
+                        <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                      </radialGradient>
+                      <linearGradient id={`sanctWallA-${r}-${c}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#52525b" />
+                        <stop offset="55%" stopColor="#27272a" />
+                        <stop offset="100%" stopColor="#09090b" />
+                      </linearGradient>
+                      <linearGradient id={`sanctWallB-${r}-${c}`} x1="100%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" stopColor="#3f3f46" />
+                        <stop offset="50%" stopColor="#18181b" />
+                        <stop offset="100%" stopColor="#050507" />
+                      </linearGradient>
+                      <radialGradient id={`sanctGlow-${r}-${c}`} cx="50%" cy="50%" r="50%">
+                        <stop offset="0%" stopColor="#fde047" stopOpacity="0.75" />
+                        <stop offset="45%" stopColor="#f59e0b" stopOpacity="0.45" />
+                        <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                      </radialGradient>
+                    </defs>
+                    <circle cx="100" cy="100" r="88" fill={`url(#sanctScorch-${r}-${c})`} />
+                    {/* Sharp asymmetric jagged crack spikes */}
                     <path
-                      d="M50 50 L18 14 M50 50 L84 18 M50 50 L14 78 M50 50 L86 82 M50 50 L50 6 M50 50 L92 52"
-                      stroke="#1c1917"
-                      strokeWidth="5"
+                      d="M 96 68 L 58 26 L 84 74
+                         L 28 38 L 76 82
+                         L 12 72 L 72 94
+                         L 18 112 L 74 106
+                         L 26 148 L 82 122
+                         L 64 176 L 96 132
+                         L 106 184 L 114 138
+                         L 166 186 L 130 128
+                         L 184 142 L 140 112
+                         L 192 92 L 144 96
+                         L 188 54 L 136 80
+                         L 158 14 L 114 66
+                         L 106 20 Z"
+                      fill="#09090b"
+                    />
+                    <path
+                      d="M 58 26 L 38 14 M 28 38 L 10 26 M 12 72 L 4 86 L 22 92
+                         M 26 148 L 12 162 M 166 186 L 178 194 M 188 54 L 196 42
+                         M 158 14 L 172 6 L 144 38"
+                      stroke="#18181b"
+                      strokeWidth="2.4"
                       strokeLinecap="round"
                       fill="none"
                     />
+                    {/* 3D faceted chasm walls */}
+                    <polygon points="84,74 106,64 128,76 114,96 86,92" fill={`url(#sanctWallA-${r}-${c})`} />
+                    <polygon points="128,76 144,96 132,126 114,96" fill={`url(#sanctWallB-${r}-${c})`} />
+                    <polygon points="86,92 114,96 110,132 82,122" fill={`url(#sanctWallB-${r}-${c})`} />
+                    <polygon points="114,96 132,126 110,132" fill="#050507" />
                     <path
-                      d="M50 50 L18 14 M50 50 L84 18 M50 50 L14 78 M50 50 L86 82 M50 50 L50 6 M50 50 L92 52"
-                      stroke="#f59e0b"
-                      strokeWidth="2"
+                      d="M 84 74 L 106 64 L 128 76 L 144 96"
+                      stroke="#a1a1aa"
+                      strokeWidth="1.4"
+                      fill="none"
+                      opacity="0.75"
+                    />
+                    {/* Subtle sacred amber-gold energy deep inside the crack */}
+                    <ellipse cx="106" cy="100" rx="22" ry="18" fill={`url(#sanctGlow-${r}-${c})`} />
+                    <path
+                      d="M 96 96 L 106 102 L 118 94 M 106 102 L 102 116"
+                      stroke="#fef08a"
+                      strokeWidth="1.8"
                       strokeLinecap="round"
                       fill="none"
                       opacity="0.9"
                     />
-                    <circle cx="50" cy="50" r="10" fill="#1c1917" stroke="#fbbf24" strokeWidth="2" />
                   </svg>
                 )}
 
