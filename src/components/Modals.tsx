@@ -97,7 +97,10 @@ export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
                   </span>
                 )}
                 <h3 style={{ margin: 0, fontSize: 18, color: '#fff' }}>
-                  {draft.color === 'w' ? 'Trắng' : 'Đen'} — Chọn 1 trong 3 Buff
+                  {draft.color === 'w' ? 'Trắng' : 'Đen'} —{' '}
+                  {draft.choices.length <= 1
+                    ? 'Nhận 1 Buff'
+                    : `Chọn 1 trong ${draft.choices.length} Buff`}
                 </h3>
               </div>
 
