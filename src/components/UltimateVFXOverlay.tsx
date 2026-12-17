@@ -53,15 +53,15 @@ const BANNER_META: Record<
   },
 };
 
-const IMPACT_PARTICLES = Array.from({ length: 20 }, (_, i) => {
-  const angle = (i / 20) * Math.PI * 2 + (i % 2 === 0 ? 0.14 : -0.1);
-  const dist = 65 + ((i * 31) % 85);
+const IMPACT_PARTICLES = Array.from({ length: 22 }, (_, i) => {
+  const angle = (i / 22) * Math.PI * 2 + (i % 2 === 0 ? 0.14 : -0.1);
+  const dist = 62 + ((i * 31) % 88);
   return {
     px: `${Math.round(Math.cos(angle) * dist)}px`,
     py: `${Math.round(Math.sin(angle) * dist)}px`,
     prot: `${((i * 67) % 360) - 180}deg`,
-    psize: `${5 + (i % 4) * 3}px`,
-    pdelay: `${(i % 5) * 0.022}s`,
+    psize: `${4 + (i % 4) * 2.8}px`,
+    pdelay: `${(i % 5) * 0.02}s`,
     isHot: i % 3 !== 0,
   };
 });
@@ -69,8 +69,8 @@ const IMPACT_PARTICLES = Array.from({ length: 20 }, (_, i) => {
 const FLIGHT_SPARKS = Array.from({ length: 14 }, (_, i) => ({
   offsetX: `${(i % 5) * 11 - 22}px`,
   offsetY: `${((i * 3) % 5) * 11 - 22}px`,
-  size: `${4.5 + (i % 3) * 2.5}px`,
-  delay: `${0.015 + i * 0.025}s`,
+  size: `${4 + (i % 3) * 2.2}px`,
+  delay: `${0.015 + i * 0.024}s`,
 }));
 
 const RISING_EMBERS = Array.from({ length: 10 }, (_, i) => ({
@@ -78,7 +78,7 @@ const RISING_EMBERS = Array.from({ length: 10 }, (_, i) => ({
   top: `${34 + ((i * 13) % 30)}%`,
   dx: `${((i % 2 === 0 ? 1 : -1) * (12 + (i * 7) % 26))}px`,
   delay: `${0.74 + i * 0.055}s`,
-  size: `${3.5 + (i % 3) * 1.8}px`,
+  size: `${3 + (i % 3) * 1.6}px`,
 }));
 
 const RADIAL_SPARKS_12 = Array.from({ length: 12 }, (_, i) => {
@@ -88,225 +88,209 @@ const RADIAL_SPARKS_12 = Array.from({ length: 12 }, (_, i) => {
     px: `${Math.round(Math.cos(angle) * dist)}px`,
     py: `${Math.round(Math.sin(angle) * dist)}px`,
     delay: `${(i % 4) * 0.035}s`,
-    size: `${4.5 + (i % 3) * 2}px`,
+    size: `${4 + (i % 3) * 2}px`,
   };
 });
 
 /**
- * Ultra-detailed illustrated meteoroid with craters, glowing molten magma fissures,
- * layered flame sheath, billowing smoke plumes, and detached fire droplets.
+ * Realistic 3D Shattered Ground Fracture (~1.5x1.5 squares) with sharp asymmetric
+ * tapering crack spikes, multi-faceted 3D abyss walls, and subtle deep heat/scorch glow.
  */
-function DetailedMeteorSvg({ isGhost = false, ghostIdx = 0 }: { isGhost?: boolean; ghostIdx?: number }) {
-  const uid = isGhost ? `g${ghostIdx}` : 'main';
+function RealisticFractureSvg({ variant }: { variant: 'meteor' | 'lightning' | 'crimson' }) {
+  const glowColor =
+    variant === 'lightning' ? '#38bdf8' : variant === 'crimson' ? '#ef4444' : '#f97316';
+  const coreColor =
+    variant === 'lightning' ? '#e0f2fe' : variant === 'crimson' ? '#fca5a5' : '#fde047';
+
   return (
-    <svg viewBox="-190 -70 330 230" className="vfx-meteor-rock-svg">
+    <svg viewBox="0 0 200 200" className="vfx-svg-full vfx-meteor-crater">
       <defs>
-        <radialGradient id={`rockBody-${uid}`} cx="40%" cy="62%" r="60%">
-          <stop offset="0%" stopColor={isGhost ? '#fb923c' : '#a8a29e'} />
-          <stop offset="48%" stopColor={isGhost ? '#ea580c' : '#6b5e58'} />
-          <stop offset="82%" stopColor={isGhost ? '#9a3412' : '#443835'} />
-          <stop offset="100%" stopColor={isGhost ? '#7c2d12' : '#261d1b'} />
+        <radialGradient id={`scorch-${variant}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#09090b" stopOpacity="0.82" />
+          <stop offset="55%" stopColor="#18181b" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#000000" stopOpacity="0" />
         </radialGradient>
-        <radialGradient id={`lavaGlow-${uid}`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="35%" stopColor="#fef08a" />
-          <stop offset="72%" stopColor="#f97316" />
-          <stop offset="100%" stopColor="#dc2626" stopOpacity="0" />
+        <linearGradient id={`wallA-${variant}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#3f3f46" />
+          <stop offset="50%" stopColor="#18181b" />
+          <stop offset="100%" stopColor="#050507" />
+        </linearGradient>
+        <linearGradient id={`wallB-${variant}`} x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#52525b" />
+          <stop offset="45%" stopColor="#27272a" />
+          <stop offset="100%" stopColor="#09090b" />
+        </linearGradient>
+        <radialGradient id={`abyssGlow-${variant}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={coreColor} stopOpacity="0.85" />
+          <stop offset="38%" stopColor={glowColor} stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#000000" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={`flameOuter-${uid}`} x1="100%" y1="50%" x2="0%" y2="50%">
-          <stop offset="0%" stopColor="#dc2626" stopOpacity="0.95" />
-          <stop offset="55%" stopColor="#ea580c" stopOpacity="0.82" />
-          <stop offset="100%" stopColor="#991b1b" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id={`flameInner-${uid}`} x1="100%" y1="50%" x2="0%" y2="50%">
-          <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.98" />
-          <stop offset="45%" stopColor="#fbbf24" stopOpacity="0.92" />
-          <stop offset="100%" stopColor="#f97316" stopOpacity="0" />
-        </linearGradient>
       </defs>
 
-      {/* Rotated +135deg so head points down-left (direction of travel) and tail streams up-right behind it */}
+      {/* Realistic ground dust & scorched halo */}
+      <circle cx="100" cy="100" r="88" fill={`url(#scorch-${variant})`} />
+
+      {/* Outer sharp asymmetric jagged crack spikes */}
+      <path
+        d="M 96 68 L 58 26 L 84 74
+           L 28 38 L 76 82
+           L 12 72 L 72 94
+           L 18 112 L 74 106
+           L 26 148 L 82 122
+           L 64 176 L 96 132
+           L 106 184 L 114 138
+           L 166 186 L 130 128
+           L 184 142 L 140 112
+           L 192 92 L 144 96
+           L 188 54 L 136 80
+           L 158 14 L 114 66
+           L 106 20 Z"
+        fill="#09090b"
+      />
+
+      {/* Secondary fine branching hairline fractures */}
+      <path
+        d="M 58 26 L 38 14 M 28 38 L 10 26 M 12 72 L 4 86 L 22 92
+           M 26 148 L 12 162 M 166 186 L 178 194 M 188 54 L 196 42
+           M 158 14 L 172 6 L 144 38"
+        stroke="#18181b"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        fill="none"
+      />
+
+      {/* 3D Faceted Inner Chasm Walls (creates real depth) */}
+      <polygon points="84,74 106,64 128,76 114,96 86,92" fill={`url(#wallA-${variant})`} />
+      <polygon points="128,76 144,96 132,126 114,96" fill={`url(#wallB-${variant})`} />
+      <polygon points="86,92 114,96 110,132 82,122" fill={`url(#wallB-${variant})`} />
+      <polygon points="114,96 132,126 110,132" fill="#050507" />
+
+      {/* Subtle rock rim highlight */}
+      <path
+        d="M 84 74 L 106 64 L 128 76 L 144 96"
+        stroke="#71717a"
+        strokeWidth="1.2"
+        fill="none"
+        opacity="0.7"
+      />
+
+      {/* Deep pit heat / plasma / electric glow inside the abyss */}
+      <ellipse cx="106" cy="100" rx="22" ry="18" fill={`url(#abyssGlow-${variant})`} />
+      <path
+        d="M 96 96 L 106 102 L 118 94 M 106 102 L 102 116"
+        stroke={coreColor}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        fill="none"
+        opacity="0.9"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Realistic Atmospheric-Entry Meteoroid with glowing plasma bow-shock cone,
+ * charred basalt rock texture, molten fissures, and volumetric fire/smoke trail.
+ */
+function RealisticMeteorSvg({ isGhost = false, ghostIdx = 0 }: { isGhost?: boolean; ghostIdx?: number }) {
+  const uid = isGhost ? `rg${ghostIdx}` : 'rmain';
+  return (
+    <svg viewBox="-210 -80 350 250" className="vfx-meteor-rock-svg">
+      <defs>
+        <radialGradient id={`rRock-${uid}`} cx="38%" cy="58%" r="62%">
+          <stop offset="0%" stopColor={isGhost ? '#fb923c' : '#78716c'} />
+          <stop offset="42%" stopColor={isGhost ? '#ea580c' : '#44403c'} />
+          <stop offset="78%" stopColor={isGhost ? '#9a3412' : '#292524'} />
+          <stop offset="100%" stopColor={isGhost ? '#451a03' : '#0c0a09'} />
+        </radialGradient>
+        <radialGradient id={`bowShock-${uid}`} cx="78%" cy="50%" r="55%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.96" />
+          <stop offset="35%" stopColor="#fef08a" stopOpacity="0.88" />
+          <stop offset="70%" stopColor="#f97316" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#dc2626" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`rFlame-${uid}`} x1="100%" y1="50%" x2="0%" y2="50%">
+          <stop offset="0%" stopColor="#fef08a" stopOpacity="0.95" />
+          <stop offset="32%" stopColor="#f97316" stopOpacity="0.86" />
+          <stop offset="68%" stopColor="#b91c1c" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#292524" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`rSmoke-${uid}`} x1="100%" y1="50%" x2="0%" y2="50%">
+          <stop offset="0%" stopColor="#57534e" stopOpacity="0.55" />
+          <stop offset="60%" stopColor="#292524" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#0c0a09" stopOpacity="0" />
+        </linearGradient>
+        <filter id={`rBlur-${uid}`} x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="3.5" />
+        </filter>
+      </defs>
+
+      {/* Rotated +135deg: head faces down-left, fire/smoke trail streams up-right behind it */}
       <g transform="rotate(135 60 60)">
         {!isGhost && (
           <>
-            {/* Billowing dark smoke plumes behind the flame */}
-            <g opacity="0.58" className="vfx-meteor-smoke">
-              <path
-                d="M -25 22 Q -70 0 -115 18 Q -150 5 -180 28 Q -160 52 -125 48 Q -85 68 -40 50 Z"
-                fill="#57534e"
-              />
-              <circle cx="-110" cy="18" r="18" fill="#78716c" opacity="0.65" />
-              <circle cx="-145" cy="34" r="15" fill="#44403c" opacity="0.7" />
-              <circle cx="-85" cy="98" r="14" fill="#78716c" opacity="0.55" />
-              <circle cx="-122" cy="86" r="11" fill="#57534e" opacity="0.6" />
-            </g>
-
-            {/* Outer crimson-orange fire sheath */}
+            {/* Volumetric dark ash & smoke wake */}
             <path
-              d="M 82 6
-                 C 118 16, 128 58, 114 88
-                 C 100 116, 56 126, 22 114
-                 C -25 106, -90 108, -148 86
-                 C -105 74, -125 60, -172 52
-                 C -122 40, -135 24, -158 8
-                 C -100 12, -45 -4, 15 4
-                 C 42 -2, 65 0, 82 6 Z"
-              fill={`url(#flameOuter-${uid})`}
+              d="M 40 24 C -20 10, -100 18, -195 42 C -155 60, -165 72, -205 84 C -115 98, -30 102, 40 94 Z"
+              fill={`url(#rSmoke-${uid})`}
+              filter={`url(#rBlur-${uid})`}
+              className="vfx-meteor-smoke"
+            />
+
+            {/* Volumetric fire & plasma wake */}
+            <path
+              d="M 76 12 C 115 24, 122 60, 108 88 C 92 114, 48 118, 12 104 C -45 94, -105 90, -162 72 C -120 62, -135 54, -176 46 C -125 36, -135 28, -155 18 C -95 20, -35 10, 25 10 Z"
+              fill={`url(#rFlame-${uid})`}
+              filter={`url(#rBlur-${uid})`}
               className="vfx-meteor-flame-outer"
             />
 
-            {/* Mid bright orange-amber flame tongues */}
-            <path
-              d="M 78 16
-                 C 106 24, 115 58, 102 82
-                 C 88 106, 52 114, 24 104
-                 C -18 96, -72 94, -118 76
-                 C -84 65, -96 54, -132 48
-                 C -88 38, -98 26, -116 14
-                 C -70 18, -28 8, 20 12 Z"
-              fill="#f97316"
-              opacity="0.88"
-              className="vfx-meteor-flame-outer"
-            />
-
-            {/* Inner white-gold plasma core wrapping leading edge */}
-            <path
-              d="M 74 24
-                 C 98 32, 104 58, 92 78
-                 C 80 96, 52 104, 28 96
-                 C -10 88, -50 82, -88 68
-                 C -58 58, -68 50, -96 46
-                 C -60 38, -66 28, -82 20
-                 C -45 24, -12 18, 26 20 Z"
-              fill={`url(#flameInner-${uid})`}
+            {/* White-hot atmospheric compression bow shock at the front */}
+            <ellipse
+              cx="76"
+              cy="60"
+              rx="42"
+              ry="48"
+              fill={`url(#bowShock-${uid})`}
               className="vfx-meteor-flame-inner"
             />
-
-            {/* Detached floating fire droplets */}
-            <path d="M -128 -2 Q -146 -8 -156 2 Q -142 8 -128 -2 Z" fill="#fb923c" />
-            <path d="M -150 66 Q -170 64 -180 74 Q -162 78 -150 66 Z" fill="#f97316" />
-            <path d="M -98 106 Q -114 110 -122 118 Q -106 118 -98 106 Z" fill="#fbbf24" />
           </>
         )}
 
-        {/* Craggy 3D Asteroid Body */}
+        {/* Realistic craggy basalt/iron asteroid body */}
         <path
-          d="M 58 18
-             L 78 21 L 94 34 L 101 52 L 99 71 L 89 88 L 71 99 L 50 101
-             L 31 94 L 19 79 L 15 59 L 20 40 L 34 25 Z"
-          fill={`url(#rockBody-${uid})`}
-          stroke={isGhost ? '#fb923c' : '#26140d'}
-          strokeWidth={isGhost ? '2.2' : '3'}
+          d="M 56 19 L 76 22 L 92 34 L 99 52 L 97 71 L 87 87 L 69 98 L 49 100 L 31 93 L 19 78 L 15 58 L 21 39 L 35 25 Z"
+          fill={`url(#rRock-${uid})`}
+          stroke={isGhost ? '#fb923c' : '#1c1917'}
+          strokeWidth={isGhost ? '1.8' : '2'}
           strokeLinejoin="round"
         />
 
         {!isGhost && (
           <>
-            {/* Sculpted 3D craters with dark interiors and lit rims */}
-            <ellipse cx="44" cy="48" rx="9.5" ry="7.5" transform="rotate(-18 44 48)" fill="#29201d" stroke="#8c7a70" strokeWidth="1.5" />
-            <ellipse cx="43" cy="49" rx="6" ry="4.5" transform="rotate(-18 43 49)" fill="#171110" />
+            {/* Realistic shaded craters */}
+            <ellipse cx="44" cy="48" rx="9" ry="7" transform="rotate(-18 44 48)" fill="#1c1917" stroke="#57534e" strokeWidth="1" />
+            <ellipse cx="32" cy="70" rx="6" ry="4.5" transform="rotate(15 32 70)" fill="#1c1917" stroke="#57534e" strokeWidth="0.9" />
+            <ellipse cx="62" cy="32" rx="5" ry="3.8" transform="rotate(10 62 32)" fill="#1c1917" stroke="#57534e" strokeWidth="0.9" />
 
-            <ellipse cx="32" cy="70" rx="6.5" ry="5" transform="rotate(15 32 70)" fill="#29201d" stroke="#786860" strokeWidth="1.2" />
-            <ellipse cx="62" cy="31" rx="5.5" ry="4" transform="rotate(10 62 31)" fill="#29201d" stroke="#8c7a70" strokeWidth="1.2" />
-            <circle cx="52" cy="84" r="5" fill="#29201d" stroke="#786860" strokeWidth="1.1" />
-            <circle cx="29" cy="42" r="3.4" fill="#261d1b" />
-            <circle cx="48" cy="67" r="2.8" fill="#261d1b" />
-
-            {/* Glowing Molten Magma Cracks & Lava Pools */}
-            <circle cx="77" cy="46" r="12" fill={`url(#lavaGlow-${uid})`} />
-            <circle cx="79" cy="73" r="13" fill={`url(#lavaGlow-${uid})`} />
-
+            {/* Incandescent molten cracks on the heated front face */}
             <path
-              d="M 60 36 L 72 45 L 88 39 M 72 45 L 79 58 M 62 66 L 78 73 L 94 69 M 78 73 L 71 91 M 52 56 L 68 62"
+              d="M 60 36 L 73 46 L 88 40 M 73 46 L 80 58 M 62 67 L 78 73 L 94 69 M 78 73 L 71 90"
               stroke="#ea580c"
-              strokeWidth="4.2"
+              strokeWidth="3.5"
               strokeLinecap="round"
-              strokeLinejoin="round"
               fill="none"
             />
             <path
-              d="M 60 36 L 72 45 L 88 39 M 72 45 L 79 58 M 62 66 L 78 73 L 94 69 M 78 73 L 71 91"
-              stroke="#fde047"
-              strokeWidth="2.1"
+              d="M 60 36 L 73 46 L 88 40 M 73 46 L 80 58 M 62 67 L 78 73 L 94 69"
+              stroke="#fef08a"
+              strokeWidth="1.6"
               strokeLinecap="round"
-              strokeLinejoin="round"
               fill="none"
             />
-            <circle cx="74" cy="46" r="4.2" fill="#fef9c3" />
-            <circle cx="79" cy="73" r="4.8" fill="#fef9c3" />
           </>
         )}
       </g>
-    </svg>
-  );
-}
-
-function DetailedImpactCrackSvg({ variant }: { variant: 'meteor' | 'lightning' }) {
-  const isLightning = variant === 'lightning';
-  const outerStroke = isLightning ? '#f59e0b' : '#ea580c';
-  const innerStroke = isLightning ? '#fef08a' : '#fde047';
-  const pitFill = isLightning ? '#1e1b4b' : '#1c0a00';
-  const coreFill = isLightning ? '#ffffff' : '#f97316';
-
-  return (
-    <svg viewBox="0 0 120 120" className="vfx-svg-full vfx-meteor-crater">
-      <defs>
-        <radialGradient id={`crackPit-${variant}`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={coreFill} stopOpacity="0.9" />
-          <stop offset="45%" stopColor={pitFill} stopOpacity="0.95" />
-          <stop offset="100%" stopColor={pitFill} stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      {/* Shaded scorched impact pit */}
-      <circle cx="60" cy="60" r="34" fill={`url(#crackPit-${variant})`} />
-      <ellipse cx="60" cy="60" r="18" rx="18" ry="15" fill={pitFill} stroke="#1c1917" strokeWidth="2.5" />
-
-      {/* Dark ink-outline jagged cracks */}
-      <path
-        d="M60 44 L54 22 L44 10 M54 22 L66 14
-           M60 76 L67 96 L78 110 M67 96 L53 106
-           M44 58 L22 50 L8 58 M22 50 L14 36
-           M76 62 L98 70 L112 62 M98 70 L106 84
-           M48 48 L28 28 L18 18
-           M72 48 L92 28 L104 20
-           M48 72 L28 92 L16 102
-           M72 72 L92 92 L102 104"
-        stroke="#1c1917"
-        strokeWidth="5.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      {/* Glowing outer magma / electric fissures */}
-      <path
-        d="M60 44 L54 22 L44 10 M54 22 L66 14
-           M60 76 L67 96 L78 110 M67 96 L53 106
-           M44 58 L22 50 L8 58 M22 50 L14 36
-           M76 62 L98 70 L112 62 M98 70 L106 84
-           M48 48 L28 28 L18 18
-           M72 48 L92 28 L104 20
-           M48 72 L28 92 L16 102
-           M72 72 L92 92 L102 104"
-        stroke={outerStroke}
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      {/* Bright inner core veins */}
-      <path
-        d="M60 46 L55 26 M60 74 L66 92 M46 58 L26 52 M74 62 L94 68 M49 49 L32 32 M71 49 L88 32 M49 71 L32 88 M71 71 L88 88"
-        stroke={innerStroke}
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        fill="none"
-      />
-      {/* Scattered rock shards around rim */}
-      <polygon points="34,39 39,35 41,41" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
-      <polygon points="82,36 88,39 84,44" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
-      <polygon points="36,80 42,84 35,87" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
-      <polygon points="80,81 86,78 85,86" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
-      <circle cx="60" cy="60" r="6" fill={innerStroke} opacity="0.85" />
     </svg>
   );
 }
@@ -336,7 +320,6 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
     return () => window.removeEventListener('resize', updateRect);
   }, [event.id]);
 
-  // Compute target pixel position on screen for Portal-based off-screen flight
   const getPortalTargetStyle = (pos: Pos): React.CSSProperties | null => {
     if (!boardRect) return null;
     const pct = toBoardPercent(pos, flipped);
@@ -348,10 +331,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
 
   return (
     <div ref={overlayRef} className="vfx-overlay-root">
-      {/* Time-freeze vignette */}
       <div className="vfx-timefreeze-backdrop" />
 
-      {/* Top skill banner */}
       <div className="vfx-banner-wrap">
         <div className={`vfx-banner vfx-banner-pop ${banner.variant}`}>
           <div className="vfx-banner-title">{banner.title}</div>
@@ -359,7 +340,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         </div>
       </div>
 
-      {/* 1. INSTANT PROMOTE — Ornate Alchemical 3x3 Seal & Ascension */}
+      {/* 1. INSTANT PROMOTE — Volumetric Golden Light Shaft + 3D Fractured Sacrifice Pits */}
       {event.type === 'instant_promote' && event.instantPromote && (() => {
         const center = toBoardPercent(event.instantPromote.pawnPos, flipped);
         const sacrifices = event.instantPromote.sacrifices.map((s) => toBoardPercent(s, flipped));
@@ -368,7 +349,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-full">
               <defs>
                 <filter id="crimson-glow" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="0.6" result="blur" />
+                  <feGaussianBlur stdDeviation="0.8" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
                     <feMergeNode in="SourceGraphic" />
@@ -382,8 +363,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                     y1={sac.y}
                     x2={center.x}
                     y2={center.y}
-                    stroke="#ef4444"
-                    strokeWidth="1.1"
+                    stroke="#dc2626"
+                    strokeWidth="1.2"
                     strokeDasharray="24"
                     className="vfx-blood-line"
                   />
@@ -393,7 +374,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                     x2={center.x}
                     y2={center.y}
                     stroke="#fef08a"
-                    strokeWidth="0.4"
+                    strokeWidth="0.35"
                     strokeDasharray="24"
                     className="vfx-blood-line"
                   />
@@ -401,72 +382,38 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
               ))}
             </svg>
 
-            {/* Ornate 3x3 Sacred Alchemical Seal */}
+            {/* Volumetric golden light pillar & ground glow */}
             <div
               style={{
                 left: `${center.x}%`,
-                top: `${center.y + 2.5}%`,
-                width: '39%',
-                height: '39%',
-                transform: 'translate(-50%, -50%) perspective(420px) rotateX(60deg)',
+                top: `${center.y}%`,
+                width: '32%',
+                height: '32%',
+                transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"
             >
-              <svg
-                viewBox="0 0 240 240"
-                className="vfx-magic-circle-3x3"
-                style={{ width: '100%', height: '100%', filter: 'drop-shadow(0 0 16px rgba(251,191,36,0.95))' }}
-              >
-                <circle cx="120" cy="120" r="110" fill="rgba(251,191,36,0.08)" stroke="#fbbf24" strokeWidth="3.5" strokeDasharray="14 6 4 6" />
-                <circle cx="120" cy="120" r="96" fill="none" stroke="#f59e0b" strokeWidth="2.2" />
-                <circle cx="120" cy="120" r="84" fill="none" stroke="#fde68a" strokeWidth="1.5" strokeDasharray="4 4" />
-                <polygon points="120,16 210,172 30,172" fill="none" stroke="#fde047" strokeWidth="2.2" opacity="0.9" />
-                <polygon points="120,224 210,68 30,68" fill="none" stroke="#fde047" strokeWidth="2.2" opacity="0.9" />
-                <polygon points="120,34 195,120 120,206 45,120" fill="none" stroke="#f59e0b" strokeWidth="1.8" opacity="0.85" />
-                {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
-                  const rad = (deg * Math.PI) / 180;
-                  return (
-                    <circle
-                      key={deg}
-                      cx={120 + Math.cos(rad) * 96}
-                      cy={120 + Math.sin(rad) * 96}
-                      r="5"
-                      fill="#fef08a"
-                      stroke="#d97706"
-                      strokeWidth="1.5"
-                    />
-                  );
-                })}
-                <circle cx="120" cy="120" r="42" fill="rgba(251,191,36,0.28)" stroke="#fef08a" strokeWidth="3" />
-                <circle cx="120" cy="120" r="22" fill="rgba(254,240,138,0.4)" />
-              </svg>
+              <div className="vfx-realistic-light-pillar" />
+              <div className="vfx-realistic-ground-bloom gold" />
             </div>
 
+            {/* Sacrificed pieces with realistic 3D ground fracture */}
             {sacrifices.map((sac, idx) => (
               <div
                 key={idx}
                 style={{
                   left: `${sac.x}%`,
                   top: `${sac.y}%`,
-                  width: '13%',
-                  height: '13%',
+                  width: '17%',
+                  height: '17%',
                   transform: 'translate(-50%, -50%)',
                 }}
                 className="vfx-abs-center"
               >
-                <svg viewBox="0 0 100 100" className="vfx-svg-full vfx-crack-pulse">
-                  <circle cx="50" cy="50" r="44" fill="rgba(220,38,38,0.18)" stroke="#ef4444" strokeWidth="2.5" strokeDasharray="6 4" />
-                  <path
-                    d="M50 50 L18 18 M50 50 L84 24 M50 50 L22 82 M50 50 L80 80 M50 50 L50 10"
-                    stroke="#ef4444"
-                    strokeWidth="4.2"
-                    strokeLinecap="round"
-                    fill="none"
-                  />
-                </svg>
+                <RealisticFractureSvg variant="crimson" />
                 <div
                   className="vfx-piece-box vfx-sacrifice-collapse"
-                  style={{ filter: 'drop-shadow(0 0 14px rgba(239,68,68,0.95))' }}
+                  style={{ filter: 'drop-shadow(0 0 12px rgba(220,38,38,0.85))' }}
                 >
                   <ChessPieceSvg type={idx === 0 ? 'n' : 'p'} color={event.color} />
                 </div>
@@ -501,7 +448,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
               ))}
               <div
                 className="vfx-piece-box vfx-pawn-ascend"
-                style={{ filter: 'drop-shadow(0 0 20px rgba(251,191,36,1))' }}
+                style={{ filter: 'drop-shadow(0 0 22px rgba(251,191,36,0.95))' }}
               >
                 <ChessPieceSvg type={morphedToQueen ? 'q' : 'p'} color={event.color} />
               </div>
@@ -510,13 +457,12 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         );
       })()}
 
-      {/* 2. METEOR STRIKE — Full-viewport Portal flight from outside the screen/board + Crater on board */}
+      {/* 2. METEOR STRIKE — Full-viewport Realistic Atmospheric Entry + 1.5x1.5 3D Fracture */}
       {event.type === 'meteor_strike' && event.meteorStrike && (() => {
         const target = toBoardPercent(event.meteorStrike.targetPos, flipped);
         const portalStyle = getPortalTargetStyle(event.meteorStrike.targetPos);
         return (
           <>
-            {/* Board-anchored lock reticle & crater */}
             <div
               style={{
                 left: `${target.x}%`,
@@ -527,12 +473,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
               }}
               className="vfx-abs-center"
             >
-              <svg viewBox="0 0 120 120" className="vfx-meteor-lock-reticle">
-                <circle cx="60" cy="60" r="34" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="2.5" strokeDasharray="8 5" />
-                <circle cx="60" cy="60" r="18" fill="none" stroke="#fde047" strokeWidth="1.8" />
-                <path d="M60 16 L60 32 M60 88 L60 104 M16 60 L32 60 M88 60 L104 60" stroke="#fb923c" strokeWidth="2.8" strokeLinecap="round" />
-              </svg>
-
+              <div className="vfx-realistic-target-heat" />
               <div className="vfx-meteor-impact-flash" />
               <div className="vfx-meteor-ring vfx-meteor-shockwave" />
               <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" />
@@ -571,25 +512,24 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                 />
               ))}
 
-              {/* ~1.5x1.5 square detailed scorched crack */}
-              <div style={{ position: 'relative', width: '52%', height: '52%' }}>
-                <DetailedImpactCrackSvg variant="meteor" />
+              {/* ~1.5x1.5 square realistic 3D shattered ground fracture */}
+              <div style={{ position: 'relative', width: '50%', height: '50%' }}>
+                <RealisticFractureSvg variant="meteor" />
               </div>
             </div>
 
-            {/* Viewport-level Portal so the meteor flies freely from outside the board/panel into the target */}
             {portalStyle &&
               createPortal(
                 <div className="vfx-portal-root">
                   <div className="vfx-portal-target" style={portalStyle}>
                     <div className="vfx-meteor-ghost vfx-meteor-ghost-3">
-                      <DetailedMeteorSvg isGhost ghostIdx={3} />
+                      <RealisticMeteorSvg isGhost ghostIdx={3} />
                     </div>
                     <div className="vfx-meteor-ghost vfx-meteor-ghost-2">
-                      <DetailedMeteorSvg isGhost ghostIdx={2} />
+                      <RealisticMeteorSvg isGhost ghostIdx={2} />
                     </div>
                     <div className="vfx-meteor-ghost vfx-meteor-ghost-1">
-                      <DetailedMeteorSvg isGhost ghostIdx={1} />
+                      <RealisticMeteorSvg isGhost ghostIdx={1} />
                     </div>
 
                     {FLIGHT_SPARKS.map((sp, i) => (
@@ -609,7 +549,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                     ))}
 
                     <div className="vfx-meteor-fall">
-                      <DetailedMeteorSvg />
+                      <RealisticMeteorSvg />
                     </div>
                   </div>
                 </div>,
@@ -619,7 +559,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         );
       })()}
 
-      {/* 3. QUEEN IMMORTAL — Sacred Angelic Winged Aegis & Teleportation */}
+      {/* 3. QUEEN IMMORTAL — Realistic Refractive Light-Wave Barrier & Lens Flare */}
       {event.type === 'queen_immortal' && event.queenImmortal && (() => {
         const from = toBoardPercent(event.queenImmortal.fromPos, flipped);
         const to = toBoardPercent(event.queenImmortal.toPos, flipped);
@@ -631,7 +571,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                 y1={from.y}
                 x2={to.x}
                 y2={to.y}
-                stroke="#22d3ee"
+                stroke="#67e8f9"
                 strokeWidth="1.2"
                 strokeDasharray="3 2"
                 className="vfx-blood-line"
@@ -647,11 +587,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
               style={{ left: `${to.x}%`, top: `${to.y}%`, width: '24%', height: '24%', transform: 'translate(-50%, -50%)' }}
               className="vfx-abs-center"
             >
-              <svg viewBox="0 0 140 140" className="vfx-svg-full vfx-magic-circle-3x3" style={{ filter: 'drop-shadow(0 0 12px #22d3ee)' }}>
-                <circle cx="70" cy="70" r="62" fill="rgba(34,211,238,0.14)" stroke="#67e8f9" strokeWidth="2.5" strokeDasharray="10 5" />
-                <polygon points="70,12 120,70 70,128 20,70" fill="none" stroke="#a5f3fc" strokeWidth="1.8" />
-                <path d="M22 65 Q10 42 30 34 Q42 52 50 62 M118 65 Q130 42 110 34 Q98 52 90 62" fill="none" stroke="#cffafe" strokeWidth="2.5" strokeLinecap="round" />
-              </svg>
+              <div className="vfx-realistic-ground-bloom cyan" />
+              <div className="vfx-realistic-lens-flare" />
               {RADIAL_SPARKS_12.map((sp, i) => (
                 <span
                   key={i}
@@ -675,7 +612,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         );
       })()}
 
-      {/* 4. QUEEN FRENZY — Crimson-Gold Serrated War Mandala */}
+      {/* 4. QUEEN FRENZY — Realistic Crimson Heat Shockwave & Kinetic Sparks */}
       {event.type === 'queen_frenzy' && event.queenFrenzy && (() => {
         const q = toBoardPercent(event.queenFrenzy.queenPos, flipped);
         return (
@@ -689,19 +626,9 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
             }}
             className="vfx-abs-center"
           >
-            <svg viewBox="0 0 200 200" className="vfx-svg-full vfx-frenzy-ring" style={{ filter: 'drop-shadow(0 0 16px rgba(244,63,94,0.9))' }}>
-              <circle cx="100" cy="100" r="88" fill="rgba(244,63,94,0.14)" stroke="#f43f5e" strokeWidth="3" strokeDasharray="16 8" />
-              <circle cx="100" cy="100" r="70" fill="none" stroke="#fbbf24" strokeWidth="2" />
-              {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
-                <path
-                  key={deg}
-                  d="M100 6 L108 26 L92 26 Z"
-                  fill="#fb7185"
-                  transform={`rotate(${deg} 100 100)`}
-                />
-              ))}
-              <circle cx="100" cy="100" r="36" fill="rgba(244,63,94,0.22)" stroke="#fda4af" strokeWidth="2" />
-            </svg>
+            <div className="vfx-realistic-ground-bloom rose" />
+            <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ borderColor: 'rgba(244, 63, 94, 0.85)' }} />
+            <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ borderColor: 'rgba(251, 191, 36, 0.7)' }} />
             {RADIAL_SPARKS_12.map((sp, i) => (
               <span
                 key={i}
@@ -721,7 +648,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         );
       })()}
 
-      {/* 5. VOID BANISH — Cosmic Black Hole Singularity & Accretion Disk */}
+      {/* 5. VOID BANISH — Realistic Gravitational-Lensing Black Hole */}
       {event.type === 'void_banish' && event.voidBanish && (() => {
         const t = toBoardPercent(event.voidBanish.targetPos, flipped);
         return (
@@ -735,22 +662,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
             }}
             className="vfx-abs-center"
           >
-            <svg viewBox="0 0 160 160" className="vfx-magic-circle-3x3" style={{ width: '100%', height: '100%', filter: 'drop-shadow(0 0 18px #a855f7)' }}>
-              <defs>
-                <radialGradient id="voidCore" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#020617" />
-                  <stop offset="55%" stopColor="#1e1b4b" />
-                  <stop offset="80%" stopColor="#7e22ce" stopOpacity="0.8" />
-                  <stop offset="100%" stopColor="#e879f9" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-              <circle cx="80" cy="80" r="72" fill="url(#voidCore)" />
-              <circle cx="80" cy="80" r="64" fill="none" stroke="#c084fc" strokeWidth="2.5" strokeDasharray="14 6 4 6" />
-              <path d="M80 18 A62 62 0 0 1 138 62 M80 142 A62 62 0 0 1 22 98" fill="none" stroke="#e879f9" strokeWidth="3" strokeLinecap="round" />
-              <path d="M36 36 Q80 62 124 36 M36 124 Q80 98 124 124" fill="none" stroke="#a855f7" strokeWidth="2" opacity="0.7" />
-              <circle cx="80" cy="80" r="32" fill="#090314" stroke="#e879f9" strokeWidth="2.5" />
-              <circle cx="80" cy="80" r="20" fill="#020617" />
-            </svg>
+            <div className="vfx-realistic-blackhole" />
             {RADIAL_SPARKS_12.map((sp, i) => (
               <span
                 key={i}
@@ -770,7 +682,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
         );
       })()}
 
-      {/* 6. CELESTIAL JUDGMENT — Full-viewport Sky Lightning Bolt, Splash Particles & 1.5x1.5 Crack */}
+      {/* 6. CELESTIAL JUDGMENT — Realistic High-Voltage Sky Lightning + 1.5x1.5 3D Fracture */}
       {event.type === 'celestial_judgment' && event.celestialJudgment && (() => {
         const t = toBoardPercent(event.celestialJudgment.targetPos, flipped);
         const portalStyle = getPortalTargetStyle(event.celestialJudgment.targetPos);
@@ -786,11 +698,10 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
               }}
               className="vfx-abs-center"
             >
-              <div className="vfx-meteor-impact-flash" style={{ background: 'radial-gradient(circle, #ffffff, #fde047 50%, transparent 75%)' }} />
-              <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ borderColor: '#fde047' }} />
-              <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ borderColor: '#a5f3fc' }} />
+              <div className="vfx-meteor-impact-flash" style={{ background: 'radial-gradient(circle, #ffffff, #e0f2fe 45%, rgba(56,189,248,0.4) 70%, transparent 85%)' }} />
+              <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ borderColor: '#bae6fd' }} />
+              <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ borderColor: '#fde047' }} />
 
-              {/* Splashing electric & debris particles */}
               {IMPACT_PARTICLES.map((pt, i) => (
                 <span
                   key={i}
@@ -808,7 +719,6 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                 />
               ))}
 
-              {/* Rising electric sparks */}
               {RISING_EMBERS.map((em, i) => (
                 <span
                   key={i}
@@ -826,9 +736,9 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                 />
               ))}
 
-              {/* ~1.5x1.5 square detailed lightning-scorched crack */}
-              <div style={{ position: 'relative', width: '54%', height: '54%' }}>
-                <DetailedImpactCrackSvg variant="lightning" />
+              {/* ~1.5x1.5 square realistic 3D shattered ground fracture */}
+              <div style={{ position: 'relative', width: '52%', height: '52%' }}>
+                <RealisticFractureSvg variant="lightning" />
               </div>
             </div>
 
@@ -842,32 +752,33 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
                       style={{
                         position: 'absolute',
                         bottom: '0',
-                        width: '140px',
-                        height: '75vh',
-                        filter: 'drop-shadow(0 0 18px #fde047) drop-shadow(0 0 36px #f59e0b)',
+                        width: '150px',
+                        height: '78vh',
+                        filter: 'drop-shadow(0 0 16px #38bdf8) drop-shadow(0 0 38px #e0f2fe)',
                       }}
                     >
                       <path
-                        d="M95 0 L62 175 L108 210 L48 390 L98 430 L74 695"
+                        d="M95 0 L66 150 L98 180 L54 340 L92 378 L64 540 L84 565 L75 698"
                         fill="none"
-                        stroke="#fde047"
-                        strokeWidth="16"
+                        stroke="#38bdf8"
+                        strokeWidth="14"
                         strokeLinecap="round"
                         strokeLinejoin="round"
+                        opacity="0.7"
                       />
                       <path
-                        d="M95 0 L62 175 L108 210 L48 390 L98 430 L74 695"
+                        d="M95 0 L66 150 L98 180 L54 340 L92 378 L64 540 L84 565 L75 698"
                         fill="none"
                         stroke="#ffffff"
-                        strokeWidth="6"
+                        strokeWidth="5.5"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
                       <path
-                        d="M62 175 L22 255 M108 210 L144 298 M48 390 L16 475 M98 430 L138 515"
+                        d="M66 150 L24 235 L16 268 M98 180 L138 272 M54 340 L18 425 M92 378 L134 468 M64 540 L34 615"
                         fill="none"
-                        stroke="#fef08a"
-                        strokeWidth="4"
+                        stroke="#bae6fd"
+                        strokeWidth="2.5"
                         strokeLinecap="round"
                       />
                     </svg>
