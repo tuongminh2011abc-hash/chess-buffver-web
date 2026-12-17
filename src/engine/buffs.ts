@@ -36,6 +36,24 @@ export function getTierConditionGroups(cfg: BuffTierConfig): CaptureConditionGro
   return activeKeys.map((k) => ({ pieces: [k], count: cfg.requirements[k] }));
 }
 
+export function getEffectiveTierConditionGroups(
+  cfg: BuffTierConfig,
+  kingCaptured: boolean
+): CaptureConditionGroup[] {
+  const base = getTierConditionGroups(cfg);
+  if (!kingCaptured || !cfg.enabled || cfg.max <= 0 || base.length === 0) {
+    return base;
+  }
+  const cloned = base.map((g) => ({ pieces: [...g.pieces], count: g.count }));
+  const pawnOnlyGroup = cloned.find((g) => g.pieces.length === 1 && g.pieces[0] === 'p');
+  if (pawnOnlyGroup) {
+    pawnOnlyGroup.count += 1;
+  } else {
+    cloned.push({ pieces: ['p'], count: 1 });
+  }
+  return cloned;
+}
+
 export const STANDARD_GAME_SETTINGS: GameSettings = {
   mode: 'standard',
   maxRerolls: 3,
@@ -181,6 +199,7 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     kind: 'passive',
     shortDesc: 'Xe miễn nhiễm bị Tốt ăn',
     description: 'Nội tại: Quân Tốt của đối phương không thể ăn được quân Xe của bạn.',
+    detailNotes: 'Chỉ chặn đòn ăn từ Tốt địch (kể cả Tốt Xung Phong). Các quân khác như Mã, Tượng, Xe, Hậu, Vua vẫn ăn Xe của bạn bình thường.',
     icon: '🛡️',
   },
 
@@ -201,8 +220,8 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'uncommon',
     kind: 'passive',
     maxUses: 2,
-    shortDesc: 'Tượng xuyên quân mình (ăn xuyên 2 lần)',
-    description: 'Nội tại (2 lần ăn xuyên): Quân Tượng có thể bay xuyên qua tối đa 1 quân đồng minh trên đường chéo. Chỉ trừ lượt dùng khi ăn quân địch qua đường xuyên.',
+    shortDesc: 'Tượng đi xuyên/ăn xuyên 1 quân mình (2 lần)',
+    description: 'Nội tại (2 lần): Quân Tượng có thể bay xuyên qua tối đa 1 quân đồng minh trên đường chéo. Mỗi lần đi xuyên hoặc ăn xuyên qua quân mình đều trừ 1 lần dùng.',
     icon: '🔮',
   },
   swap_allies: {
@@ -245,6 +264,7 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     costsTurn: true,
     shortDesc: 'Xe hàng cuối bắn hạ khi 2 Xe liên kết',
     description: 'Chủ động (Tốn lượt): Khi 2 Xe đang liên kết với nhau, Xe đứng ở hàng ngang cuối cùng (hàng 1/8) có thể bắn hạ từ xa 1 Tốt, Mã hoặc Tượng địch trong tầm.',
+    detailNotes: 'Điều kiện kích hoạt: (1) Bạn phải còn đủ 2 Xe và giữa 2 Xe không có quân cản trên cùng hàng/cột (hiện dây nối xanh lam). (2) Ít nhất 1 Xe đang đứng ở hàng cuối (hàng 1 với Trắng, hàng 8 với Đen). Chỉ bắn được Tốt/Mã/Tượng địch trên đường thẳng của Xe đó.',
     icon: '🎯',
   },
   double_turn: {
@@ -264,6 +284,7 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     name: 'Hậu Bất Tử',
     tier: 'ultimate',
     kind: 'passive',
+    maxUses: 1,
     shortDesc: 'Hậu thoát chết 1 lần khi bị ăn',
     description: 'Nội tại (1 lần): Khi Hậu bị ăn, Hậu tự dịch chuyển về ô trống gần Vua/hàng đầu và tiêu hao buff này.',
     icon: '🛡️',
@@ -293,9 +314,179 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'ultimate',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Hy sinh 1 Mã/Tượng + 2 Tốt để phong Hậu',
-    description: 'Chủ động (Tốn lượt): Chọn 1 Tốt để phong thành Hậu, hy sinh 1 Mã hoặc Tượng và 2 quân Tốt khác của bạn.',
+    shortDesc: 'Hy sinh (1 Mã/Tượng + 2 Tốt) hoặc (1 Xe + 1 Tốt) để phong Hậu',
+    description: 'Chủ động (Tốn lượt): Chọn 1 Tốt để phong thành Hậu, hy sinh 1 Mã/Tượng + 2 Tốt hoặc 1 Xe + 1 Tốt. Mỗi lần dùng tiếp theo đòi hỏi thêm 1 Tốt.',
     icon: '👑',
+  },
+  void_banish: {
+    id: 'void_banish',
+    name: 'Phong Ấn Hư Không',
+    tier: 'ultimate',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Trục xuất 2 quân địch (trừ Vua/Hậu) 6 lượt',
+    description: 'Chủ động (Tốn lượt): Trục xuất 2 quân địch (trừ Vua & Hậu) khỏi bàn cờ. Sau 6 nước đi của địch, chúng trở lại theo quy tắc hàng 1 → hàng 2 → hàng 3 an toàn.',
+    icon: '🌀',
+  },
+  celestial_judgment: {
+    id: 'celestial_judgment',
+    name: 'Thiên Phạt',
+    tier: 'ultimate',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Khóa vĩnh viễn 1 ô trống (chỉ bạn đi được)',
+    description: 'Chủ động (Tốn lượt): Giáng sét xuống 1 ô trống bất kỳ. Chỉ bạn mới có thể đi vào ô đó, đối phương vĩnh viễn không thể bước lên.',
+    icon: '🌩️',
+  },
+  // === +10 SƠ CẤP MỚI ===
+  pawn_armor: {
+    id: 'pawn_armor',
+    name: 'Tốt Giáp Sắt',
+    tier: 'common',
+    kind: 'passive',
+    shortDesc: 'Tốt không bị bắt qua đường',
+    description: 'Nội tại: Quân Tốt của bạn miễn nhiễm với đòn bắt qua đường (En Passant).',
+    icon: '🪖',
+  },
+  pawn_double_step: {
+    id: 'pawn_double_step',
+    name: 'Tốt Đột Kích',
+    tier: 'common',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Đẩy 1 Tốt tiến thẳng 1 ô (Free)',
+    description: 'Chủ động (Không mất lượt): Chọn 1 quân Tốt để tiến thẳng 1 ô vào ô trống.',
+    icon: '⬆️',
+  },
+  pawn_guard: {
+    id: 'pawn_guard',
+    name: 'Tốt Hộ Vệ',
+    tier: 'common',
+    kind: 'passive',
+    shortDesc: 'Tốt cạnh Vua che chắn chiếu từ Tốt địch',
+    description: 'Nội tại: Tốt đứng trong vùng 3x3 quanh Vua giúp tăng phòng thủ.',
+    detailNotes: 'Khi có ít nhất 1 Tốt đồng minh đứng trong vùng 3x3 (8 ô xung quanh Vua), Vua của bạn miễn nhiễm bị chiếu hoặc ăn bởi Tốt địch. Không chặn chiếu từ Mã, Tượng, Xe, Hậu.',
+    icon: '🛡️',
+  },
+  pawn_diagonal_step: {
+    id: 'pawn_diagonal_step',
+    name: 'Tốt Chéo',
+    tier: 'common',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Đi chéo 1 ô vào ô trống (Free)',
+    description: 'Chủ động (Không mất lượt): Chọn 1 Tốt để bước chéo 1 ô vào ô trống.',
+    icon: '↗️',
+  },
+  pawn_rally: {
+    id: 'pawn_rally',
+    name: 'Tốt Đồng Tâm',
+    tier: 'common',
+    kind: 'passive',
+    shortDesc: '2 Tốt đứng ngang cạnh nhau tăng sức bền',
+    description: 'Nội tại: Hai quân Tốt đứng cạnh nhau theo hàng ngang hỗ trợ phòng ngự cho nhau.',
+    detailNotes: 'Chỉ ngăn được TỐT ĐỊCH ăn (cả 2 quân Tốt đang nối dây vàng đều miễn nhiễm bị Tốt ăn). Các quân khác như Mã, Tượng, Xe, Hậu, Vua vẫn ăn được bình thường!',
+    icon: '🤝',
+  },
+  bishop_step: {
+    id: 'bishop_step',
+    name: 'Tượng Lách',
+    tier: 'common',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Tượng bước 1 ô thẳng/ngang vào ô trống (Free)',
+    description: 'Chủ động (Không mất lượt): Chọn 1 Tượng để bước 1 ô thẳng/ngang vào ô trống.',
+    icon: '⛪',
+  },
+  rook_nudge: {
+    id: 'rook_nudge',
+    name: 'Xe Đẩy',
+    tier: 'common',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Xe bước chéo 1 ô vào ô trống (Free)',
+    description: 'Chủ động (Không mất lượt): Chọn 1 Xe để bước chéo 1 ô vào ô trống.',
+    icon: '🧱',
+  },
+  king_sidestep: {
+    id: 'king_sidestep',
+    name: 'Vua Né Đòn',
+    tier: 'common',
+    kind: 'active',
+    costsTurn: false,
+    shortDesc: 'Vua bước 1 ô an toàn (Free)',
+    description: 'Chủ động (Không mất lượt): Vua dịch chuyển 1 ô vào ô trống.',
+    icon: '🤴',
+  },
+  // === +5 TRUNG CẤP MỚI ===
+  knight_double_jump: {
+    id: 'knight_double_jump',
+    name: 'Mã Song Hành',
+    tier: 'uncommon',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Mã nhảy 2 lần liên tiếp',
+    description: 'Chủ động (Tốn lượt): Mã thực hiện nước nhảy rồi đi tiếp thêm 1 nước không ăn quân.',
+    icon: '🐎',
+  },
+  bishop_shadow: {
+    id: 'bishop_shadow',
+    name: 'Tượng Phản Chiếu',
+    tier: 'uncommon',
+    kind: 'passive',
+    maxUses: 1,
+    shortDesc: 'Tượng phản chiếu qua cạnh bàn cờ (1 lần)',
+    description: 'Nội tại (1 lần): Tượng có thể nảy/phản chiếu đường chéo khi chạm biên dọc bàn cờ.',
+    icon: '🪞',
+  },
+  rook_castle_any: {
+    id: 'rook_castle_any',
+    name: 'Nhập Thành Tự Do',
+    tier: 'uncommon',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Đổi chỗ Vua và 1 Xe bất kỳ',
+    description: 'Chủ động (Tốn lượt): Hoán đổi vị trí Vua và 1 Xe đồng minh.',
+    icon: '🏰',
+  },
+  knight_aura: {
+    id: 'knight_aura',
+    name: 'Mã Uy Hiếp',
+    tier: 'uncommon',
+    kind: 'passive',
+    shortDesc: 'Quân địch trong 3x3 quanh Mã chỉ đi tối đa 2 ô',
+    description: 'Nội tại: Quân địch đứng trong vùng 3x3 (8 ô xung quanh) Mã của bạn bị áp lực: Xe/Tượng/Hậu chỉ đi được tối đa 2 ô, Tốt địch không thể tiến 2 ô (Mã & Vua không bị ảnh hưởng).',
+    icon: '💢',
+  },
+  pawn_promote_early: {
+    id: 'pawn_promote_early',
+    name: 'Tốt Tiền Phong',
+    tier: 'uncommon',
+    kind: 'passive',
+    shortDesc: 'Tốt phong cấp sớm ở hàng 7/2',
+    description: 'Nội tại: Tốt của bạn được phong cấp ngay khi chạm hàng áp chót.',
+    icon: '🚩',
+  },
+  // === +3 CAO CẤP MỚI ===
+  rook_rampage: {
+    id: 'rook_rampage',
+    name: 'Xe Càn Quét',
+    tier: 'rare',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Xe ăn quân rồi lùi lại 1 ô',
+    description: 'Chủ động (Tốn lượt): Xe tiêu diệt 1 quân địch trên đường thẳng.',
+    icon: '🚜',
+  },
+  queen_blink: {
+    id: 'queen_blink',
+    name: 'Hậu Tốc Biến',
+    tier: 'rare',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Hậu dịch chuyển tức thời tới ô trống bất kỳ',
+    description: 'Chủ động (Tốn lượt): Hậu dịch chuyển tới 1 ô trống an toàn.',
+    icon: '✨',
   },
 };
 

@@ -2,6 +2,7 @@ import {
   BUFF_CATALOG,
   DEFAULT_GAME_SETTINGS,
   emptyCaptureReq,
+  getEffectiveTierConditionGroups,
   getThreeRandomBuffsForTier,
   getTierConditionGroups,
   hasBuff,
@@ -89,6 +90,7 @@ export function createInitialState(settings: GameSettings = DEFAULT_GAME_SETTING
     },
     rerollsLeft: { w: settings.maxRerolls, b: settings.maxRerolls },
     kingCaptured: { w: false, b: false },
+    kingLostMoves: { w: 0, b: 0 },
     inCheck: { w: false, b: false },
     isCheckmateIgnoreKing: false,
     pawnForwardCaptureActive: false,
@@ -140,6 +142,44 @@ export function countPieces(board: Board, color: Color): number {
   return count;
 }
 
+function hasPawnGuardAroundKing(board: Board, kingPos: Pos, color: Color): boolean {
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = kingPos.r + dr;
+      const nc = kingPos.c + dc;
+      if (!inBounds(nr, nc)) continue;
+      const p = board[nr][nc];
+      if (p && p.color === color && p.type === 'p') return true;
+    }
+  }
+  return false;
+}
+
+function isPawnRallied(board: Board, pos: Pos, color: Color): boolean {
+  for (const dc of [-1, 1]) {
+    const nc = pos.c + dc;
+    if (!inBounds(pos.r, nc)) continue;
+    const p = board[pos.r][nc];
+    if (p && p.color === color && p.type === 'p') return true;
+  }
+  return false;
+}
+
+function hasEnemyKnightAura(board: Board, pos: Pos, enemy: Color): boolean {
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = pos.r + dr;
+      const nc = pos.c + dc;
+      if (!inBounds(nr, nc)) continue;
+      const p = board[nr][nc];
+      if (p && p.color === enemy && p.type === 'n') return true;
+    }
+  }
+  return false;
+}
+
 function getPseudoMovesForPiece(
   board: Board,
   pos: Pos,
@@ -158,6 +198,11 @@ function getPseudoMovesForPiece(
   const color = piece.color;
   const enemy = opposite(color);
   const playerBuffs = state.buffs[color];
+  const enemyBuffs = state.buffs[enemy];
+  const auraSlowed =
+    !forAttackCheck &&
+    hasBuff(enemyBuffs, 'knight_aura') &&
+    hasEnemyKnightAura(board, pos, enemy);
   const moves: Move[] = [];
 
   const addMove = (toR: number, toC: number, extra?: Partial<Move>) => {
@@ -183,7 +228,8 @@ function getPseudoMovesForPiece(
           // Forward 2 (start row OR active pawn_sprint buff)
           const r2 = pos.r + 2 * dir;
           const canSprint =
-            pos.r === startRow || (state.pawnSprintActive?.[color] && color === state.turn);
+            !auraSlowed &&
+            (pos.r === startRow || (state.pawnSprintActive?.[color] && color === state.turn));
           if (canSprint && inBounds(r2, pos.c) && !board[r2][pos.c]) {
             addMove(r2, pos.c, {
               buffTag: pos.r !== startRow ? 'Tốt Thần Tốc' : undefined,
@@ -193,7 +239,12 @@ function getPseudoMovesForPiece(
           state.pawnForwardCaptureActive &&
           color === state.turn &&
           board[r1][pos.c]?.color === enemy &&
-          !(board[r1][pos.c]?.type === 'r' && hasBuff(state.buffs[enemy], 'rook_armor'))
+          !(board[r1][pos.c]?.type === 'r' && hasBuff(enemyBuffs, 'rook_armor')) &&
+          !(
+            board[r1][pos.c]?.type === 'p' &&
+            hasBuff(enemyBuffs, 'pawn_rally') &&
+            isPawnRallied(board, { r: r1, c: pos.c }, enemy)
+          )
         ) {
           addMove(r1, pos.c, { buffTag: 'Tốt Xung Phong' });
         }
@@ -217,16 +268,27 @@ function getPseudoMovesForPiece(
         addMove(nr, nc);
       } else {
         const target = board[nr][nc];
+        const guardedKing =
+          target?.type === 'k' &&
+          hasBuff(enemyBuffs, 'pawn_guard') &&
+          hasPawnGuardAroundKing(board, { r: nr, c: nc }, enemy);
+        const ralliedPawn =
+          target?.type === 'p' &&
+          hasBuff(enemyBuffs, 'pawn_rally') &&
+          isPawnRallied(board, { r: nr, c: nc }, enemy);
         if (
           target &&
           target.color === enemy &&
-          !(target.type === 'r' && hasBuff(state.buffs[enemy], 'rook_armor'))
+          !(target.type === 'r' && hasBuff(enemyBuffs, 'rook_armor')) &&
+          !guardedKing &&
+          !ralliedPawn
         ) {
           addMove(nr, nc);
         } else if (
           state.enPassant &&
           state.enPassant.r === nr &&
-          state.enPassant.c === nc
+          state.enPassant.c === nc &&
+          !hasBuff(enemyBuffs, 'pawn_armor')
         ) {
           const epTarget = board[pos.r][nc];
           if (epTarget && epTarget.color === enemy && epTarget.type === 'p') {
@@ -275,26 +337,38 @@ function getPseudoMovesForPiece(
     }
 
     const bishopPierce = piece.type === 'b' && hasBuff(playerBuffs, 'bishop_pierce');
+    const bishopShadow = !forAttackCheck && piece.type === 'b' && hasBuff(playerBuffs, 'bishop_shadow');
     const rookPierce = piece.type === 'r' && hasBuff(playerBuffs, 'rook_pierce');
+    const maxSteps = auraSlowed ? 2 : 8;
 
     for (const [dr, dc] of dirs) {
+      let curDc = dc;
       let nr = pos.r + dr;
-      let nc = pos.c + dc;
+      let nc = pos.c + curDc;
       let pierced = false;
+      let bounced = false;
+      let steps = 0;
 
-      while (inBounds(nr, nc)) {
+      while (inBounds(nr, nc) && steps < maxSteps) {
+        steps += 1;
         const target = board[nr][nc];
-        const pierceExtra = pierced
+        const extra: Partial<Move> | undefined = bounced
+          ? { buffTag: 'Tượng Phản Chiếu', usedShadow: true }
+          : pierced
           ? {
               buffTag: piece.type === 'b' ? 'Tượng Bóng Tối' : 'Xe Xuyên Phá',
               usedPierce: true,
             }
           : undefined;
         if (!target) {
-          addMove(nr, nc, pierceExtra);
+          addMove(nr, nc, extra);
+          if (bishopShadow && !bounced && (nc === 0 || nc === 7)) {
+            curDc = -curDc;
+            bounced = true;
+          }
         } else {
           if (target.color === enemy) {
-            addMove(nr, nc, pierceExtra);
+            addMove(nr, nc, extra);
           }
           // Can we pierce?
           const canBishopPierce = bishopPierce && !pierced && target.color === color;
@@ -306,7 +380,7 @@ function getPseudoMovesForPiece(
           }
         }
         nr += dr;
-        nc += dc;
+        nc += curDc;
       }
     }
     return moves;
@@ -376,10 +450,18 @@ export function isSquareAttacked(
     'castling' | 'enPassant' | 'buffs' | 'pawnForwardCaptureActive' | 'pawnSprintActive' | 'turn'
   >
 ): boolean {
+  const targetPiece = board[target.r][target.c];
+  const kingGuardedByPawn =
+    targetPiece?.type === 'k' &&
+    targetPiece.color !== byColor &&
+    hasBuff(state.buffs[targetPiece.color], 'pawn_guard') &&
+    hasPawnGuardAroundKing(board, target, targetPiece.color);
+
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const p = board[r][c];
       if (!p || p.color !== byColor) continue;
+      if (kingGuardedByPawn && p.type === 'p') continue;
       const attacks = getPseudoMovesForPiece(board, { r, c }, state, true);
       if (attacks.some((m) => m.to.r === target.r && m.to.c === target.c)) {
         return true;
@@ -433,6 +515,12 @@ export function getLegalMovesForGame(state: GameState): Move[] {
         allPseudo.push(...getPseudoMovesForPiece(state.board, { r, c }, state, false));
       }
     }
+  }
+
+  if (state.sanctifiedSquares && state.sanctifiedSquares.length > 0) {
+    allPseudo = allPseudo.filter(
+      (m) => !state.sanctifiedSquares!.some((sq) => sq.r === m.to.r && sq.c === m.to.c && sq.owner !== color)
+    );
   }
 
   if (state.extraTurnNoCapture) {
@@ -519,6 +607,21 @@ export function refreshCheckAndStatus(state: GameState): GameState {
     }
   }
 
+  // Auto-loss if kingless player has already used all 15 moves and reaches their 16th turn
+  if (
+    next.status === 'playing' &&
+    next.kingCaptured[next.turn] &&
+    (next.kingLostMoves?.[next.turn] ?? 0) >= 15
+  ) {
+    const loser = next.turn;
+    const winner = opposite(loser);
+    next.status = 'finished';
+    next.result = {
+      winner,
+      reason: `${loser === 'w' ? 'Trắng' : 'Đen'} đã đi đủ 15 nước sau khi mất Vua — tới nước thứ 16 tự động thua!`,
+    };
+  }
+
   return next;
 }
 
@@ -537,21 +640,13 @@ function buildSan(move: Move, inCheckAfter: boolean): string {
 }
 
 function tryQueenImmortalEscape(board: Board, color: Color): Pos | null {
-  const kingPos = findKing(board, color);
-  if (kingPos) {
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
-        const nr = kingPos.r + dr;
-        const nc = kingPos.c + dc;
-        if (inBounds(nr, nc) && !board[nr][nc]) {
-          return { r: nr, c: nc };
-        }
-      }
-    }
-  }
   const backRow = color === 'w' ? 7 : 0;
   for (let c = 0; c < 8; c++) {
     if (!board[backRow][c]) return { r: backRow, c };
+  }
+  const secondRow = color === 'w' ? 6 : 1;
+  for (let c = 0; c < 8; c++) {
+    if (!board[secondRow][c]) return { r: secondRow, c };
   }
   return null;
 }
@@ -597,7 +692,7 @@ function decrementBuffUse(
   return result;
 }
 
-function hasQueenFrenzySupport(board: Board, queenPos: Pos, color: Color): boolean {
+export function hasQueenFrenzySupport(board: Board, queenPos: Pos, color: Color): boolean {
   let minorCount = 0;
   let pawnCount = 0;
   for (let dr = -1; dr <= 1; dr++) {
@@ -620,11 +715,12 @@ export function executeMove(
   move: Move,
   promotionType?: PieceType
 ): GameState {
-  // Check if pawn promotion is needed
+  // Check if pawn promotion is needed (including pawn_promote_early on penultimate rank)
+  const hasEarlyPromote = hasBuff(state.buffs[move.piece.color], 'pawn_promote_early');
   const isPawnPromo =
     move.piece.type === 'p' &&
-    ((move.piece.color === 'w' && move.to.r === 0) ||
-      (move.piece.color === 'b' && move.to.r === 7));
+    ((move.piece.color === 'w' && (move.to.r === 0 || (hasEarlyPromote && move.to.r === 1))) ||
+      (move.piece.color === 'b' && (move.to.r === 7 || (hasEarlyPromote && move.to.r === 6))));
 
   if (isPawnPromo && !promotionType) {
     return {
@@ -646,6 +742,7 @@ export function executeMove(
   let nextBoard = cloneBoard(state.board);
   let capturedPiece = finalMove.captured ? { ...finalMove.captured } : null;
   let queenEscaped = false;
+  let queenEscapePos: Pos | null = null;
 
   // Queen Immortal check
   if (
@@ -661,6 +758,7 @@ export function executeMove(
       nextBoard = tempBoard;
       capturedPiece = null;
       queenEscaped = true;
+      queenEscapePos = escapePos;
     } else {
       nextBoard = applyMoveOnBoard(nextBoard, finalMove);
     }
@@ -710,6 +808,18 @@ export function executeMove(
   if (queenEscaped) {
     const idx = nextBuffs[defender].findIndex((b) => b.defId === 'queen_immortal');
     if (idx !== -1) nextBuffs[defender].splice(idx, 1);
+  } else if (
+    capturedPiece?.type === 'q' &&
+    hasBuff(nextBuffs[defender], 'queen_immortal')
+  ) {
+    // Both back rank & 2nd rank are full: convert queen_immortal into instant_promote
+    const idx = nextBuffs[defender].findIndex((b) => b.defId === 'queen_immortal');
+    if (idx !== -1) {
+      nextBuffs[defender][idx] = {
+        ...nextBuffs[defender][idx],
+        defId: 'instant_promote',
+      };
+    }
   }
 
   // Consume limited-use buffs triggered by this move
@@ -729,12 +839,14 @@ export function executeMove(
     nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'knight_step');
   }
 
-  if (finalMove.usedPierce && capturedPiece) {
-    if (finalMove.piece.type === 'b') {
-      nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'bishop_pierce');
-    } else if (finalMove.piece.type === 'r') {
-      nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'rook_pierce');
-    }
+  if (finalMove.usedPierce && finalMove.piece.type === 'b') {
+    nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'bishop_pierce');
+  } else if (finalMove.usedPierce && capturedPiece && finalMove.piece.type === 'r') {
+    nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'rook_pierce');
+  }
+
+  if (finalMove.usedShadow) {
+    nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'bishop_shadow');
   }
 
   const nextCapturedBy = {
@@ -786,7 +898,7 @@ export function executeMove(
       for (const tier of tiers) {
         const cfg = state.settings.tierConfig[tier];
         if (!cfg.enabled || cfg.max <= 0) continue;
-        const groups = getTierConditionGroups(cfg);
+        const groups = getEffectiveTierConditionGroups(cfg, state.kingCaptured[attacker]);
         if (groups.length === 0) continue;
 
         const gProg = nextGroupProgress[attacker][tier];
@@ -836,8 +948,77 @@ export function executeMove(
   const nextTurn = isExtraTurnTrigger ? attacker : defender;
   const nextExtraTurnNoCapture = isExtraTurnTrigger;
 
+  // Increment kingLostMoves if attacker already lost their King before this move
+  const nextKingLostMoves = {
+    w: state.kingLostMoves?.w ?? 0,
+    b: state.kingLostMoves?.b ?? 0,
+  };
+  if (state.kingCaptured[attacker]) {
+    nextKingLostMoves[attacker] += 1;
+  }
+
   // Decrement frozen turns for the side that just finished moving
   nextBoard = decrementFrozenForColor(nextBoard, attacker);
+
+  // Decrement banishedPieces for attacker and respawn if turnsLeft <= 0
+  let nextBanished = state.banishedPieces ? [...state.banishedPieces] : [];
+  if (nextBanished.length > 0) {
+    const remaining: typeof nextBanished = [];
+    for (const entry of nextBanished) {
+      if (entry.owner !== attacker) {
+        remaining.push(entry);
+        continue;
+      }
+      const left = entry.turnsLeft - 1;
+      if (left > 0) {
+        remaining.push({ ...entry, turnsLeft: left });
+      } else {
+        // Respawn using Queen Immortal rule: Rank 1 -> Rank 2 -> Rank 3 (safe) -> Any empty
+        const r1 = entry.owner === 'w' ? 7 : 0;
+        const r2 = entry.owner === 'w' ? 6 : 1;
+        const r3 = entry.owner === 'w' ? 5 : 2;
+        const opp = opposite(entry.owner);
+        const pickRandom = (arr: Pos[]) => arr[Math.floor(Math.random() * arr.length)];
+        const emptyInRow = (row: number) => {
+          const res: Pos[] = [];
+          for (let c = 0; c < 8; c++) if (!nextBoard[row][c]) res.push({ r: row, c });
+          return res;
+        };
+        let spot: Pos | null = null;
+        const row1Spots = emptyInRow(r1);
+        if (row1Spots.length > 0) spot = pickRandom(row1Spots);
+        else {
+          const row2Spots = emptyInRow(r2);
+          if (row2Spots.length > 0) spot = pickRandom(row2Spots);
+          else {
+            const row3Safe = emptyInRow(r3).filter(
+              (pos) =>
+                !isSquareAttacked(nextBoard, pos, opp, {
+                  castling,
+                  enPassant,
+                  buffs: nextBuffs,
+                  pawnForwardCaptureActive: false,
+                  pawnSprintActive: nextPawnSprintActive,
+                  turn: nextTurn,
+                })
+            );
+            if (row3Safe.length > 0) spot = pickRandom(row3Safe);
+            else {
+              const allEmpty: Pos[] = [];
+              for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) if (!nextBoard[r][c]) allEmpty.push({ r, c });
+              }
+              if (allEmpty.length > 0) spot = pickRandom(allEmpty);
+            }
+          }
+        }
+        if (spot) {
+          nextBoard[spot.r][spot.c] = { ...entry.piece };
+        }
+      }
+    }
+    nextBanished = remaining;
+  }
 
   const nextHalfMove =
     finalMove.piece.type === 'p' || capturedPiece ? 0 : state.halfMoveClock + 1;
@@ -874,12 +1055,29 @@ export function executeMove(
     halfMoveClock: nextHalfMove,
     fullMoveNumber: nextFullMove,
     buffs: nextBuffs,
+    kingLostMoves: nextKingLostMoves,
     tierProgress: nextProgress,
     groupProgress: nextGroupProgress,
     pawnForwardCaptureActive: false,
     pawnSprintActive: nextPawnSprintActive,
     extraTurnPending: false,
     extraTurnNoCapture: nextExtraTurnNoCapture,
+    banishedPieces: nextBanished,
+    lastUltimateAnim: queenEscaped && queenEscapePos
+      ? {
+          id: `${Date.now()}_immortal_${Math.random().toString(36).slice(2, 6)}`,
+          type: 'queen_immortal',
+          color: defender,
+          queenImmortal: { fromPos: finalMove.to, toPos: queenEscapePos },
+        }
+      : queenFrenzyTriggered
+      ? {
+          id: `${Date.now()}_frenzy_${Math.random().toString(36).slice(2, 6)}`,
+          type: 'queen_frenzy',
+          color: attacker,
+          queenFrenzy: { queenPos: finalMove.to, allies: [] },
+        }
+      : null,
     capturedBy: nextCapturedBy,
     lastMove: { from: finalMove.from, to: finalMove.to },
     pendingPromotion: null,
@@ -1083,6 +1281,13 @@ function finalizeActiveTurnBuff(
   const nextTurn = costsTurn ? (state.extraTurnPending ? attacker : defender) : attacker;
 
   const boardOut = costsTurn ? decrementFrozenForColor(nextBoard, attacker) : nextBoard;
+  const nextKingLostMoves = {
+    w: state.kingLostMoves?.w ?? 0,
+    b: state.kingLostMoves?.b ?? 0,
+  };
+  if (costsTurn && state.kingCaptured[attacker]) {
+    nextKingLostMoves[attacker] += 1;
+  }
   // Active kill buffs (e.g. Thiên Thạch, Bắn Tỉa) do NOT grant new buffs.
   const pendingBuffDraft: GameState['pendingBuffDraft'] = null;
 
@@ -1091,6 +1296,7 @@ function finalizeActiveTurnBuff(
     board: boardOut,
     turn: nextTurn,
     buffs: nextBuffs,
+    kingLostMoves: nextKingLostMoves,
     capturedBy: nextCapturedBy,
     extraTurnPending: costsTurn ? false : state.extraTurnPending,
     extraTurnNoCapture: costsTurn && state.extraTurnPending ? true : false,
@@ -1276,7 +1482,8 @@ export function executeSwapAllies(
   state: GameState,
   instanceId: string,
   pos1: Pos,
-  pos2: Pos
+  pos2: Pos,
+  defId: 'swap_allies' = 'swap_allies'
 ): GameState {
   const nextBoard = cloneBoard(state.board);
   const p1 = nextBoard[pos1.r][pos1.c];
@@ -1284,17 +1491,237 @@ export function executeSwapAllies(
   nextBoard[pos1.r][pos1.c] = p2;
   nextBoard[pos2.r][pos2.c] = p1;
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const def = BUFF_CATALOG[defId];
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
     `[Đổi ${posToAlgebraic(pos1)}↔${posToAlgebraic(pos2)}]`,
-    'Hoán Đổi Vị Trí',
-    true,
+    def.name,
+    def.costsTurn ?? true,
     null,
     { from: pos1, to: pos2 }
   );
+}
+
+export function executePieceStep(
+  state: GameState,
+  instanceId: string,
+  defId: BuffId,
+  from: Pos,
+  to: Pos,
+  costsTurn?: boolean
+): GameState {
+  const nextBoard = cloneBoard(state.board);
+  const moving = nextBoard[from.r][from.c];
+  if (!moving) return state;
+
+  const hasEarlyPromote = hasBuff(state.buffs[state.turn], 'pawn_promote_early');
+  const shouldAutoPromote =
+    moving.type === 'p' &&
+    ((moving.color === 'w' && (to.r === 0 || (hasEarlyPromote && to.r === 1))) ||
+      (moving.color === 'b' && (to.r === 7 || (hasEarlyPromote && to.r === 6))));
+
+  nextBoard[to.r][to.c] = shouldAutoPromote ? { ...moving, type: 'q' } : moving;
+  nextBoard[from.r][from.c] = null;
+
+  const castling = { ...state.castling };
+  if (moving.type === 'k') {
+    if (state.turn === 'w') {
+      castling.wK = false;
+      castling.wQ = false;
+    } else {
+      castling.bK = false;
+      castling.bQ = false;
+    }
+  } else if (moving.type === 'r') {
+    if (from.r === 7 && from.c === 7) castling.wK = false;
+    if (from.r === 7 && from.c === 0) castling.wQ = false;
+    if (from.r === 0 && from.c === 7) castling.bK = false;
+    if (from.r === 0 && from.c === 0) castling.bQ = false;
+  }
+
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const def = BUFF_CATALOG[defId];
+  const turnCost = costsTurn ?? def.costsTurn ?? false;
+  const res = finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    state.capturedBy,
+    `[${posToAlgebraic(from)}→${posToAlgebraic(to)}]`,
+    def.name,
+    turnCost,
+    null,
+    { from, to }
+  );
+  return { ...res, castling };
+}
+
+export function executeKnightDoubleJump(
+  state: GameState,
+  instanceId: string,
+  from: Pos,
+  mid: Pos,
+  to: Pos
+): GameState {
+  const nextBoard = cloneBoard(state.board);
+  const knight = nextBoard[from.r][from.c];
+  if (!knight) return state;
+  const captured = nextBoard[mid.r][mid.c];
+  nextBoard[from.r][from.c] = null;
+  nextBoard[mid.r][mid.c] = null;
+  nextBoard[to.r][to.c] = knight;
+
+  const nextCapturedBy = {
+    w: [...state.capturedBy.w],
+    b: [...state.capturedBy.b],
+  };
+  if (captured) {
+    nextCapturedBy[state.turn].push(captured.type);
+  }
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  return finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    nextCapturedBy,
+    `[Mã ${posToAlgebraic(from)}→${posToAlgebraic(mid)}→${posToAlgebraic(to)}]`,
+    BUFF_CATALOG.knight_double_jump.name,
+    true,
+    captured,
+    { from, to }
+  );
+}
+
+export function executeRookCastleAny(
+  state: GameState,
+  instanceId: string,
+  rookPos: Pos
+): GameState {
+  const kingPos = findKing(state.board, state.turn);
+  if (!kingPos) return state;
+  const nextBoard = cloneBoard(state.board);
+  const king = nextBoard[kingPos.r][kingPos.c];
+  const rook = nextBoard[rookPos.r][rookPos.c];
+  if (!king || !rook) return state;
+
+  nextBoard[kingPos.r][kingPos.c] = rook;
+  nextBoard[rookPos.r][rookPos.c] = king;
+
+  const castling = { ...state.castling };
+  if (state.turn === 'w') {
+    castling.wK = false;
+    castling.wQ = false;
+  } else {
+    castling.bK = false;
+    castling.bQ = false;
+  }
+
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const res = finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    state.capturedBy,
+    `[Nhập thành ${posToAlgebraic(kingPos)}↔${posToAlgebraic(rookPos)}]`,
+    BUFF_CATALOG.rook_castle_any.name,
+    true,
+    null,
+    { from: kingPos, to: rookPos }
+  );
+  return { ...res, castling };
+}
+
+export function executeRookRampage(
+  state: GameState,
+  instanceId: string,
+  rookPos: Pos,
+  targetPos: Pos
+): GameState {
+  const nextBoard = cloneBoard(state.board);
+  const rook = nextBoard[rookPos.r][rookPos.c];
+  const captured = nextBoard[targetPos.r][targetPos.c];
+  if (!rook || !captured) return state;
+
+  const dr = Math.sign(targetPos.r - rookPos.r);
+  const dc = Math.sign(targetPos.c - rookPos.c);
+  const retreatPos: Pos = { r: targetPos.r - dr, c: targetPos.c - dc };
+
+  nextBoard[rookPos.r][rookPos.c] = null;
+  nextBoard[targetPos.r][targetPos.c] = null;
+  nextBoard[retreatPos.r][retreatPos.c] = rook;
+
+  const nextCapturedBy = {
+    w: [...state.capturedBy.w],
+    b: [...state.capturedBy.b],
+  };
+  nextCapturedBy[state.turn].push(captured.type);
+
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  return finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    nextCapturedBy,
+    `[Càn Quét x${posToAlgebraic(targetPos)}→${posToAlgebraic(retreatPos)}]`,
+    BUFF_CATALOG.rook_rampage.name,
+    true,
+    captured,
+    { from: rookPos, to: retreatPos }
+  );
+}
+
+export function getRookRampageTargets(board: Board, rookPos: Pos, color: Color): Pos[] {
+  const enemy = opposite(color);
+  const out: Pos[] = [];
+  for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    let nr = rookPos.r + dr;
+    let nc = rookPos.c + dc;
+    while (inBounds(nr, nc)) {
+      const t = board[nr][nc];
+      if (t) {
+        if (t.color === enemy && t.type !== 'k') {
+          out.push({ r: nr, c: nc });
+        }
+        break;
+      }
+      nr += dr;
+      nc += dc;
+    }
+  }
+  return out;
+}
+
+export function getKnightJumpTargets(
+  board: Board,
+  pos: Pos,
+  color: Color,
+  emptyOnly: boolean,
+  vacatedPos?: Pos
+): Pos[] {
+  const enemy = opposite(color);
+  const jumps = [
+    [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+    [1, -2], [1, 2], [2, -1], [2, 1],
+  ];
+  const out: Pos[] = [];
+  for (const [dr, dc] of jumps) {
+    const nr = pos.r + dr;
+    const nc = pos.c + dc;
+    if (!inBounds(nr, nc)) continue;
+    const isVacated = vacatedPos && vacatedPos.r === nr && vacatedPos.c === nc;
+    const t = isVacated ? null : board[nr][nc];
+    if (emptyOnly) {
+      if (!t) out.push({ r: nr, c: nc });
+    } else {
+      if (!t || (t.color === enemy && t.type !== 'k')) {
+        out.push({ r: nr, c: nc });
+      }
+    }
+  }
+  return out;
 }
 
 export function executeFreezeEnemy(
@@ -1337,7 +1764,7 @@ export function executeSnipeOrMeteor(
     nextCapturedBy[state.turn].push(captured.type);
   }
   const name = BUFF_CATALOG[defId].name;
-  return finalizeActiveTurnBuff(
+  const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
@@ -1348,26 +1775,41 @@ export function executeSnipeOrMeteor(
     captured,
     { from: target, to: target }
   );
+  if (defId === 'meteor_strike') {
+    return {
+      ...res,
+      lastUltimateAnim: {
+        id: `${Date.now()}_meteor_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'meteor_strike',
+        color: state.turn,
+        meteorStrike: { targetPos: target },
+      },
+    };
+  }
+  return { ...res, lastUltimateAnim: null };
 }
 
 export function executeInstantPromote(
   state: GameState,
   instanceId: string,
   target: Pos,
-  sacMinor?: Pos,
-  sacPawn1?: Pos,
-  sacPawn2?: Pos
+  sacrifices: Pos[]
 ): GameState {
   const nextBoard = cloneBoard(state.board);
-  if (sacMinor) nextBoard[sacMinor.r][sacMinor.c] = null;
-  if (sacPawn1) nextBoard[sacPawn1.r][sacPawn1.c] = null;
-  if (sacPawn2) nextBoard[sacPawn2.r][sacPawn2.c] = null;
+  for (const s of sacrifices) {
+    nextBoard[s.r][s.c] = null;
+  }
   const p = nextBoard[target.r][target.c];
   if (p) {
     nextBoard[target.r][target.c] = { ...p, type: 'q' };
   }
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
-  return finalizeActiveTurnBuff(
+  const prevUses = state.instantPromoteUses ?? { w: 0, b: 0 };
+  const nextUses = {
+    ...prevUses,
+    [state.turn]: prevUses[state.turn] + 1,
+  };
+  const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
@@ -1378,6 +1820,88 @@ export function executeInstantPromote(
     null,
     { from: target, to: target }
   );
+  return {
+    ...res,
+    instantPromoteUses: nextUses,
+    lastUltimateAnim: {
+      id: `${Date.now()}_promote_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'instant_promote',
+      color: state.turn,
+      instantPromote: { pawnPos: target, sacrifices },
+    },
+  };
+}
+
+export function executeVoidBanish(
+  state: GameState,
+  instanceId: string,
+  targets: Pos[]
+): GameState {
+  const nextBoard = cloneBoard(state.board);
+  const enemy = opposite(state.turn);
+  const newlyBanished: { piece: Piece; owner: Color; turnsLeft: number }[] = [];
+  for (const t of targets) {
+    const p = nextBoard[t.r][t.c];
+    if (p) {
+      newlyBanished.push({ piece: p, owner: enemy, turnsLeft: 6 });
+      nextBoard[t.r][t.c] = null;
+    }
+  }
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const res = finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    state.capturedBy,
+    `[Hư Không x${targets.length}]`,
+    'Phong Ấn Hư Không',
+    true,
+    null,
+    targets[0] ? { from: targets[0], to: targets[0] } : undefined
+  );
+  return {
+    ...res,
+    banishedPieces: [...(state.banishedPieces ?? []), ...newlyBanished],
+    lastUltimateAnim: {
+      id: `${Date.now()}_void_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'void_banish',
+      color: state.turn,
+      voidBanish: { targetPos: targets[0] },
+    },
+  };
+}
+
+export function executeCelestialJudgment(
+  state: GameState,
+  instanceId: string,
+  target: Pos
+): GameState {
+  const nextBoard = cloneBoard(state.board);
+  const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const res = finalizeActiveTurnBuff(
+    state,
+    nextBoard,
+    nextBuffs,
+    state.capturedBy,
+    `[Thiên Phạt ${posToAlgebraic(target)}]`,
+    'Thiên Phạt',
+    true,
+    null,
+    { from: target, to: target }
+  );
+  return {
+    ...res,
+    sanctifiedSquares: [
+      ...(state.sanctifiedSquares ?? []),
+      { r: target.r, c: target.c, owner: state.turn },
+    ],
+    lastUltimateAnim: {
+      id: `${Date.now()}_celestial_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'celestial_judgment',
+      color: state.turn,
+      celestialJudgment: { targetPos: target },
+    },
+  };
 }
 
 function areRooksConnected(board: Board, a: Pos, b: Pos): boolean {

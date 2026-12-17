@@ -6,26 +6,42 @@ import {
   GameSettingsModal,
   OnlineRoomModal,
 } from './components/Modals';
-import { pushRoomState, subscribeToRoom, type OnlineSession } from './firebase/onlineRoom';
+import {
+  pushRoomState,
+  subscribeToRoom,
+  updateRoomFields,
+  type OnlineSession,
+} from './firebase/onlineRoom';
 import { PlayerBar, computeMaterialDiff } from './components/PlayerBar';
 import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
-import { STANDARD_GAME_SETTINGS } from './engine/buffs';
+import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
+import type { UltimateAnimEvent } from './engine/types';
 import {
   activateFreeBuff,
   createInitialState,
   executeFreezeEnemy,
   executeInstantPromote,
+  executeKnightDoubleJump,
   executeMove,
   executePawnForwardCapture,
   executePawnRetreatAssign,
   executePawnRevive,
   executePawnSidestep,
+  executePieceStep,
+  executeRookCastleAny,
+  executeRookRampage,
   executeSnipeOrMeteor,
   executeSwapAllies,
+  executeVoidBanish,
+  executeCelestialJudgment,
+  findKing,
+  getKnightJumpTargets,
   getLegalMovesForGame,
+  getRookRampageTargets,
   getRookSnipeTargets,
   inBounds,
+  isSquareAttacked,
   opposite,
   rejectBuffDraft,
   replaceBuffFromDraft,
@@ -63,11 +79,51 @@ export function App() {
   const [showOnlineModal, setShowOnlineModal] = useState(false);
   const [onlineSession, setOnlineSession] = useState<OnlineSession | null>(null);
   const lastSyncedJsonRef = useRef<string>('');
+  const [buffDraftTimeLeft, setBuffDraftTimeLeft] = useState<number | null>(null);
+  const [countdownNum, setCountdownNum] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
     setToast(msg);
   };
+
+  const [activeUltimateAnim, setActiveUltimateAnim] = useState<UltimateAnimEvent | null>(null);
+  const [simplifiedMode, setSimplifiedMode] = useState(false);
+  const lastSeenAnimIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const anim = game.lastUltimateAnim;
+    if (!anim || anim.id === lastSeenAnimIdRef.current) return;
+    lastSeenAnimIdRef.current = anim.id;
+    setActiveUltimateAnim(anim);
+
+    let duration = 1600;
+    if (anim.type === 'instant_promote') {
+      duration = 2150;
+      sound.instantPromoteStart();
+      setTimeout(() => sound.sacrificeShatter(), 850);
+      setTimeout(() => sound.queenTransform(), 1350);
+    } else if (anim.type === 'meteor_strike') {
+      duration = 1550;
+      sound.meteorIncoming();
+      setTimeout(() => sound.meteorImpact(), 780);
+    } else if (anim.type === 'queen_immortal') {
+      duration = 1600;
+      sound.immortalTrigger();
+    } else if (anim.type === 'queen_frenzy') {
+      duration = 1500;
+      sound.frenzyTrigger();
+    } else if (anim.type === 'void_banish') {
+      duration = 1650;
+      sound.immortalTrigger();
+    } else if (anim.type === 'celestial_judgment') {
+      duration = 1550;
+      sound.meteorImpact();
+    }
+
+    const t = setTimeout(() => setActiveUltimateAnim(null), duration);
+    return () => clearTimeout(t);
+  }, [game.lastUltimateAnim]);
 
   useEffect(() => {
     if (!toast) return;
@@ -83,8 +139,18 @@ export function App() {
       (room) => {
         setOnlineSession((prev) => {
           if (!prev) return prev;
-          if (prev.status === 'waiting' && room.status === 'playing' && room.guest) {
-            triggerToast(`🎉 ${room.guest.name} đã vào phòng! Trận đấu bắt đầu!`);
+          if (prev.status === 'waiting' && room.status === 'ready' && room.guest) {
+            triggerToast(`🎉 ${room.guest.name} đã vào phòng! Chủ phòng bấm Bắt đầu để vào trận.`);
+          }
+          if (prev.drawOfferBy && !room.drawOfferBy && room.status === 'playing') {
+            if (prev.drawOfferBy === prev.myColor) {
+              triggerToast('🚫 Đối thủ đã từ chối lời mời hòa.');
+            }
+          }
+          if (prev.rematchOfferBy && !room.rematchOfferBy && room.status === 'finished') {
+            if (prev.rematchOfferBy === prev.myColor) {
+              triggerToast('🚫 Đối thủ đã từ chối tái đấu.');
+            }
           }
           return {
             ...prev,
@@ -92,6 +158,9 @@ export function App() {
             guestName: room.guest?.name ?? null,
             status: room.status,
             turnStartedAt: room.turnStartedAt,
+            countdownStartedAt: room.countdownStartedAt ?? null,
+            drawOfferBy: room.drawOfferBy ?? null,
+            rematchOfferBy: room.rematchOfferBy ?? null,
           };
         });
 
@@ -106,6 +175,8 @@ export function App() {
           if (remoteState.status === 'finished') {
             sound.gameOver();
             setShowGameOverModal(true);
+          } else {
+            setShowGameOverModal(false);
           }
         }
       },
@@ -125,6 +196,75 @@ export function App() {
     void pushRoomState(onlineSession.code, nextState, nextClocks);
   };
 
+  // 3 -> 0 Countdown effect for Online Match Start
+  useEffect(() => {
+    if (onlineSession?.status !== 'countdown' || !onlineSession.countdownStartedAt) {
+      setCountdownNum(null);
+      return;
+    }
+    const updateCountdown = () => {
+      const elapsed = Math.floor((Date.now() - onlineSession.countdownStartedAt!) / 1000);
+      const rem = 3 - elapsed;
+      if (rem >= 0) {
+        setCountdownNum(rem);
+      } else {
+        setCountdownNum(null);
+        if (onlineSession.myColor === 'w') {
+          void updateRoomFields(onlineSession.code, {
+            status: 'playing',
+            turnStartedAt: Date.now(),
+            countdownStartedAt: null,
+          });
+        }
+      }
+    };
+    updateCountdown();
+    const id = setInterval(updateCountdown, 150);
+    return () => clearInterval(id);
+  }, [onlineSession?.status, onlineSession?.countdownStartedAt, onlineSession?.myColor, onlineSession?.code]);
+
+  // 10-second Buff Draft timer in Online Mode
+  useEffect(() => {
+    if (!onlineSession || !game.pendingBuffDraft) {
+      setBuffDraftTimeLeft(null);
+      return;
+    }
+    if (game.pendingBuffDraft.color !== onlineSession.myColor) {
+      setBuffDraftTimeLeft(null);
+      return;
+    }
+
+    setBuffDraftTimeLeft(20);
+    const id = setInterval(() => {
+      setBuffDraftTimeLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [onlineSession, game.pendingBuffDraft]);
+
+  // Auto-pick buff when 20s timer hits 0
+  useEffect(() => {
+    if (buffDraftTimeLeft !== 0 || !onlineSession || !game.pendingBuffDraft) return;
+    if (game.pendingBuffDraft.color !== onlineSession.myColor) return;
+
+    const draft = game.pendingBuffDraft;
+    const randomChoice =
+      draft.choices[Math.floor(Math.random() * draft.choices.length)] ?? draft.choices[0];
+    let next = randomChoice ? selectBuffFromDraft(game, randomChoice) : rejectBuffDraft(game);
+    if (next.pendingBuffDraft?.selectedNewBuff) {
+      next = rejectBuffDraft(game);
+    }
+    setGame(next);
+    syncOnlineIfNeeded(next);
+    triggerToast('⏱️ Hết 20s! Hệ thống đã tự chọn Buff.');
+  }, [buffDraftTimeLeft]);
+
   // Clock ticker
   useEffect(() => {
     if (
@@ -133,7 +273,7 @@ export function App() {
       game.history.length === 0 ||
       game.pendingBuffDraft ||
       game.pendingPromotion ||
-      onlineSession?.status === 'waiting'
+      (onlineSession && onlineSession.status !== 'playing')
     ) {
       return;
     }
@@ -197,7 +337,7 @@ export function App() {
       const latest = next.history[next.history.length - 1];
       if (latest.kingLost) {
         triggerToast(
-          `💀 Vua ${latest.kingLost === 'w' ? 'Trắng' : 'Đen'} bị ăn! Mất toàn bộ Buff!`
+          `💀 Vua ${latest.kingLost === 'w' ? 'Trắng' : 'Đen'} bị ăn! Mất hết Buff, điều kiện Buff +1 Tốt & còn 15 nước!`
         );
       } else if (latest.buffGained) {
         sound.buff();
@@ -232,8 +372,166 @@ export function App() {
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const p = game.board[r][c];
-          if (p && p.color === enemy && p.type !== 'k' && p.type !== 'q') {
+          if (p && p.color === enemy && p.type !== 'k' && p.type !== 'q') out.push({ r, c });
+        }
+      }
+    } else if (def.id === 'void_banish') {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = game.board[r][c];
+          if (
+            p &&
+            p.color === enemy &&
+            p.type !== 'k' &&
+            p.type !== 'q' &&
+            !selectedPositions.some((sp) => sp.r === r && sp.c === c)
+          ) {
             out.push({ r, c });
+          }
+        }
+      }
+    } else if (def.id === 'celestial_judgment') {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (!game.board[r][c]) out.push({ r, c });
+        }
+      }
+    } else if (def.id === 'pawn_double_step') {
+      const dir = color === 'w' ? -1 : 1;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === color && p.type === 'p' && inBounds(r + dir, c) && !game.board[r + dir][c]) {
+            out.push({ r, c });
+          }
+        }
+      }
+    } else if (def.id === 'king_sidestep') {
+      const kingPos = findKing(game.board, color);
+      if (kingPos) {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = kingPos.r + dr;
+            const nc = kingPos.c + dc;
+            if (
+              (dr !== 0 || dc !== 0) &&
+              inBounds(nr, nc) &&
+              !game.board[nr][nc] &&
+              !isSquareAttacked(game.board, { r: nr, c: nc }, enemy, game)
+            ) {
+              out.push({ r: nr, c: nc });
+            }
+          }
+        }
+      }
+    } else if (def.id === 'pawn_diagonal_step') {
+      const dir = color === 'w' ? -1 : 1;
+      if (step === 1) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = game.board[r][c];
+            if (p && p.color === color && p.type === 'p') {
+              const hasLeft = inBounds(r + dir, c - 1) && !game.board[r + dir][c - 1];
+              const hasRight = inBounds(r + dir, c + 1) && !game.board[r + dir][c + 1];
+              if (hasLeft || hasRight) out.push({ r, c });
+            }
+          }
+        }
+      } else if (step === 2 && firstPos) {
+        for (const dc of [-1, 1]) {
+          const nr = firstPos.r + dir;
+          const nc = firstPos.c + dc;
+          if (inBounds(nr, nc) && !game.board[nr][nc]) out.push({ r: nr, c: nc });
+        }
+      }
+    } else if (def.id === 'bishop_step' || def.id === 'rook_nudge') {
+      const targetType: PieceType = def.id === 'bishop_step' ? 'b' : 'r';
+      const offsets: [number, number][] =
+        def.id === 'rook_nudge'
+          ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+          : [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      if (step === 1) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = game.board[r][c];
+            if (p && p.color === color && p.type === targetType) {
+              if (offsets.some(([dr, dc]) => inBounds(r + dr, c + dc) && !game.board[r + dr][c + dc])) {
+                out.push({ r, c });
+              }
+            }
+          }
+        }
+      } else if (step === 2 && firstPos) {
+        for (const [dr, dc] of offsets) {
+          const nr = firstPos.r + dr;
+          const nc = firstPos.c + dc;
+          if (inBounds(nr, nc) && !game.board[nr][nc]) out.push({ r: nr, c: nc });
+        }
+      }
+    } else if (def.id === 'knight_double_jump') {
+      if (step === 1) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = game.board[r][c];
+            if (
+              p &&
+              p.color === color &&
+              p.type === 'n' &&
+              getKnightJumpTargets(game.board, { r, c }, color, false).length > 0
+            ) {
+              out.push({ r, c });
+            }
+          }
+        }
+      } else if (step === 2 && firstPos) {
+        return getKnightJumpTargets(game.board, firstPos, color, false).filter(
+          (mid) => getKnightJumpTargets(game.board, mid, color, true, firstPos).length > 0
+        );
+      } else if (step === 3 && selectedPositions[1] && firstPos) {
+        return getKnightJumpTargets(game.board, selectedPositions[1], color, true, firstPos);
+      }
+    } else if (def.id === 'rook_castle_any') {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === color && p.type === 'r') out.push({ r, c });
+        }
+      }
+    } else if (def.id === 'rook_rampage') {
+      if (step === 1) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = game.board[r][c];
+            if (
+              p &&
+              p.color === color &&
+              p.type === 'r' &&
+              getRookRampageTargets(game.board, { r, c }, color).length > 0
+            ) {
+              out.push({ r, c });
+            }
+          }
+        }
+      } else if (step === 2 && firstPos) {
+        return getRookRampageTargets(game.board, firstPos, color);
+      }
+    } else if (def.id === 'queen_blink') {
+      if (step === 1) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = game.board[r][c];
+            if (p && p.color === color && p.type === 'q') out.push({ r, c });
+          }
+        }
+      } else {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            if (
+              !game.board[r][c] &&
+              !isSquareAttacked(game.board, { r, c }, enemy, game)
+            ) {
+              out.push({ r, c });
+            }
           }
         }
       }
@@ -285,6 +583,17 @@ export function App() {
         }
       }
     } else if (def.id === 'instant_promote') {
+      let totalPawns = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === color && p.type === 'p') totalPawns += 1;
+        }
+      }
+      const extra = game.instantPromoteUses?.[color] ?? 0;
+      const canMinorSac = totalPawns >= 3 + extra;
+      const canRookSac = totalPawns >= 2 + extra;
+
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const p = game.board[r][c];
@@ -293,9 +602,12 @@ export function App() {
           if (selectedPositions.some((sp) => posEq(sp, pos))) continue;
           if (step === 1 && p.type === 'p') {
             out.push(pos);
-          } else if (step === 2 && (p.type === 'n' || p.type === 'b')) {
+          } else if (
+            step === 2 &&
+            ((canMinorSac && (p.type === 'n' || p.type === 'b')) || (canRookSac && p.type === 'r'))
+          ) {
             out.push(pos);
-          } else if ((step === 3 || step === 4) && p.type === 'p') {
+          } else if (step >= 3 && p.type === 'p') {
             out.push(pos);
           }
         }
@@ -332,14 +644,20 @@ export function App() {
     }
 
     return out;
-  }, [activeBuffTarget, game.board, game.turn, game.buffs]);
+  }, [activeBuffTarget, game]);
 
   const handleSquareClick = (pos: Pos) => {
-    if (viewIndex !== null || game.status !== 'playing') return;
+    if (viewIndex !== null || game.status !== 'playing' || activeUltimateAnim) return;
     if (game.pendingPromotion || game.pendingBuffDraft) return;
     if (onlineSession) {
-      if (onlineSession.status === 'waiting') {
-        triggerToast('⏳ Đang chờ bạn bè vào phòng...');
+      if (onlineSession.status !== 'playing') {
+        triggerToast(
+          onlineSession.status === 'waiting'
+            ? '⏳ Đang chờ bạn bè vào phòng...'
+            : onlineSession.status === 'ready'
+            ? '⏳ Chờ chủ phòng bấm Bắt đầu...'
+            : '⏳ Trận đấu sắp bắt đầu...'
+        );
         return;
       }
       if (game.turn !== onlineSession.myColor) {
@@ -366,6 +684,67 @@ export function App() {
       } else if (def.id === 'rook_snipe' || def.id === 'meteor_strike') {
         sound.buff();
         applyGameTransition(executeSnipeOrMeteor(game, instanceId, def.id, pos), true);
+      } else if (def.id === 'pawn_double_step') {
+        const dir = game.turn === 'w' ? -1 : 1;
+        sound.buff();
+        applyGameTransition(
+          executePieceStep(game, instanceId, 'pawn_double_step', pos, { r: pos.r + dir, c: pos.c }, false)
+        );
+      } else if (def.id === 'king_sidestep') {
+        const kingPos = findKing(game.board, game.turn);
+        if (kingPos) {
+          sound.buff();
+          applyGameTransition(executePieceStep(game, instanceId, 'king_sidestep', kingPos, pos, false));
+        }
+      } else if (
+        def.id === 'pawn_diagonal_step' ||
+        def.id === 'bishop_step' ||
+        def.id === 'rook_nudge'
+      ) {
+        if (step === 1) {
+          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos });
+        } else if (step === 2 && firstPos) {
+          sound.buff();
+          applyGameTransition(executePieceStep(game, instanceId, def.id, firstPos, pos, false));
+        }
+      } else if (def.id === 'knight_double_jump') {
+        const nextSel = [...selectedPositions, pos];
+        if (step === 1) {
+          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos, selectedPositions: nextSel });
+        } else if (step === 2) {
+          sound.magicCircle();
+          setActiveBuffTarget({
+            instanceId,
+            def,
+            step: 3,
+            firstPos: nextSel[0],
+            selectedPositions: nextSel,
+          });
+        } else if (step === 3 && nextSel.length >= 3) {
+          const wasCap = !!game.board[nextSel[1].r][nextSel[1].c];
+          sound.buff();
+          applyGameTransition(
+            executeKnightDoubleJump(game, instanceId, nextSel[0], nextSel[1], nextSel[2]),
+            wasCap
+          );
+        }
+      } else if (def.id === 'rook_castle_any') {
+        sound.buff();
+        applyGameTransition(executeRookCastleAny(game, instanceId, pos), false, true);
+      } else if (def.id === 'rook_rampage') {
+        if (step === 1) {
+          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos });
+        } else if (step === 2 && firstPos) {
+          sound.buff();
+          applyGameTransition(executeRookRampage(game, instanceId, firstPos, pos), true);
+        }
+      } else if (def.id === 'queen_blink') {
+        if (step === 1) {
+          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos });
+        } else if (step === 2 && firstPos) {
+          sound.buff();
+          applyGameTransition(executePieceStep(game, instanceId, 'queen_blink', firstPos, pos, true));
+        }
       } else if (def.id === 'pawn_retreat') {
         if (step === 1) {
           const remainingEligible = buffTargetSquares.filter((p) => !posEq(p, pos));
@@ -394,9 +773,10 @@ export function App() {
           sound.buff();
           applyGameTransition(executePawnForwardCapture(game, instanceId, firstPos, pos), true);
         }
-      } else if (def.id === 'instant_promote') {
+      } else if (def.id === 'void_banish') {
         const nextSel = [...selectedPositions, pos];
-        if (step < 4) {
+        if (nextSel.length < 2) {
+          sound.magicCircle();
           setActiveBuffTarget({
             instanceId,
             def,
@@ -406,8 +786,31 @@ export function App() {
           });
         } else {
           sound.buff();
+          applyGameTransition(executeVoidBanish(game, instanceId, nextSel));
+        }
+      } else if (def.id === 'celestial_judgment') {
+        sound.buff();
+        applyGameTransition(executeCelestialJudgment(game, instanceId, pos), false);
+      } else if (def.id === 'instant_promote') {
+        const nextSel = [...selectedPositions, pos];
+        const extra = game.instantPromoteUses?.[game.turn] ?? 0;
+        const firstSac = nextSel[1];
+        const firstSacPiece = firstSac ? game.board[firstSac.r][firstSac.c] : null;
+        const neededSacCount = firstSacPiece?.type === 'r' ? 2 + extra : 3 + extra;
+        if (nextSel.length - 1 < neededSacCount) {
+          if (step === 1) sound.magicCircle();
+          else sound.sacrificeMark();
+          setActiveBuffTarget({
+            instanceId,
+            def,
+            step: step + 1,
+            firstPos: nextSel[0],
+            selectedPositions: nextSel,
+          });
+        } else {
+          sound.sacrificeMark();
           applyGameTransition(
-            executeInstantPromote(game, instanceId, nextSel[0], nextSel[1], nextSel[2], nextSel[3])
+            executeInstantPromote(game, instanceId, nextSel[0], nextSel.slice(1))
           );
         }
       } else if (def.id === 'pawn_sidestep') {
@@ -451,7 +854,7 @@ export function App() {
   const handlePieceDrop = (from: Pos, to: Pos) => {
     if (viewIndex !== null || game.status !== 'playing' || activeBuffTarget) return;
     if (onlineSession) {
-      if (onlineSession.status === 'waiting' || game.turn !== onlineSession.myColor) {
+      if (onlineSession.status !== 'playing' || game.turn !== onlineSession.myColor) {
         return;
       }
     }
@@ -482,8 +885,8 @@ export function App() {
   const handleTriggerActiveBuff = (inst: BuffInstance, def: BuffDef) => {
     if (game.status !== 'playing' || viewIndex !== null) return;
     if (onlineSession) {
-      if (onlineSession.status === 'waiting') {
-        triggerToast('⏳ Đang chờ bạn bè vào phòng...');
+      if (onlineSession.status !== 'playing') {
+        triggerToast('⏳ Trận đấu chưa bắt đầu!');
         return;
       }
       if (game.turn !== onlineSession.myColor) {
@@ -560,16 +963,207 @@ export function App() {
     if (def.id === 'instant_promote') {
       let pawns = 0;
       let minors = 0;
+      let rooks = 0;
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const p = game.board[r][c];
           if (!p || p.color !== game.turn) continue;
           if (p.type === 'p') pawns += 1;
           else if (p.type === 'n' || p.type === 'b') minors += 1;
+          else if (p.type === 'r') rooks += 1;
         }
       }
-      if (pawns < 3 || minors < 1) {
-        triggerToast('⚠️ Cần ít nhất 3 quân Tốt và 1 Mã hoặc Tượng để Phong Hậu Tức Thì!');
+      const extra = game.instantPromoteUses?.[game.turn] ?? 0;
+      const canMinor = minors >= 1 && pawns >= 3 + extra;
+      const canRook = rooks >= 1 && pawns >= 2 + extra;
+      if (!canMinor && !canRook) {
+        triggerToast(
+          `⚠️ Cần ít nhất (1 Mã/Tượng + ${3 + extra} Tốt) hoặc (1 Xe + ${2 + extra} Tốt) để Phong Hậu Tức Thì!`
+        );
+        return;
+      }
+    }
+
+    if (def.id === 'pawn_double_step') {
+      const dir = game.turn === 'w' ? -1 : 1;
+      let ok = false;
+      for (let r = 0; r < 8 && !ok; r++) {
+        for (let c = 0; c < 8 && !ok; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === game.turn && p.type === 'p' && inBounds(r + dir, c) && !game.board[r + dir][c]) {
+            ok = true;
+          }
+        }
+      }
+      if (!ok) {
+        triggerToast('⚠️ Không có quân Tốt nào có ô trống ngay phía trước!');
+        return;
+      }
+    }
+
+    if (def.id === 'pawn_diagonal_step') {
+      const dir = game.turn === 'w' ? -1 : 1;
+      let ok = false;
+      for (let r = 0; r < 8 && !ok; r++) {
+        for (let c = 0; c < 8 && !ok; c++) {
+          const p = game.board[r][c];
+          if (
+            p &&
+            p.color === game.turn &&
+            p.type === 'p' &&
+            ((inBounds(r + dir, c - 1) && !game.board[r + dir][c - 1]) ||
+              (inBounds(r + dir, c + 1) && !game.board[r + dir][c + 1]))
+          ) {
+            ok = true;
+          }
+        }
+      }
+      if (!ok) {
+        triggerToast('⚠️ Không có quân Tốt nào có ô trống chéo phía trước!');
+        return;
+      }
+    }
+
+    if (def.id === 'bishop_step' || def.id === 'rook_nudge') {
+      const targetType: PieceType = def.id === 'bishop_step' ? 'b' : 'r';
+      const offsets: [number, number][] =
+        def.id === 'rook_nudge'
+          ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
+          : [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      let ok = false;
+      for (let r = 0; r < 8 && !ok; r++) {
+        for (let c = 0; c < 8 && !ok; c++) {
+          const p = game.board[r][c];
+          if (
+            p &&
+            p.color === game.turn &&
+            p.type === targetType &&
+            offsets.some(([dr, dc]) => inBounds(r + dr, c + dc) && !game.board[r + dr][c + dc])
+          ) {
+            ok = true;
+          }
+        }
+      }
+      if (!ok) {
+        triggerToast(`⚠️ Không có quân phù hợp có ô trống để dùng ${def.name}!`);
+        return;
+      }
+    }
+
+    if (def.id === 'king_sidestep') {
+      const kingPos = findKing(game.board, game.turn);
+      const enemy = opposite(game.turn);
+      let ok = false;
+      if (kingPos) {
+        for (let dr = -1; dr <= 1 && !ok; dr++) {
+          for (let dc = -1; dc <= 1 && !ok; dc++) {
+            const nr = kingPos.r + dr;
+            const nc = kingPos.c + dc;
+            if (
+              (dr !== 0 || dc !== 0) &&
+              inBounds(nr, nc) &&
+              !game.board[nr][nc] &&
+              !isSquareAttacked(game.board, { r: nr, c: nc }, enemy, game)
+            ) {
+              ok = true;
+            }
+          }
+        }
+      }
+      if (!ok) {
+        triggerToast('⚠️ Vua không có ô trống an toàn xung quanh!');
+        return;
+      }
+    }
+
+    if (def.id === 'knight_double_jump') {
+      let ok = false;
+      for (let r = 0; r < 8 && !ok; r++) {
+        for (let c = 0; c < 8 && !ok; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === game.turn && p.type === 'n') {
+            const firstJumps = getKnightJumpTargets(game.board, { r, c }, game.turn, false);
+            if (
+              firstJumps.some(
+                (mid) => getKnightJumpTargets(game.board, mid, game.turn, true, { r, c }).length > 0
+              )
+            ) {
+              ok = true;
+            }
+          }
+        }
+      }
+      if (!ok) {
+        triggerToast('⚠️ Không có Mã nào có thể nhảy 2 bước hợp lệ!');
+        return;
+      }
+    }
+
+    if (def.id === 'rook_castle_any') {
+      const kingPos = findKing(game.board, game.turn);
+      let hasRook = false;
+      for (let r = 0; r < 8 && !hasRook; r++) {
+        for (let c = 0; c < 8 && !hasRook; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === game.turn && p.type === 'r') hasRook = true;
+        }
+      }
+      if (!kingPos || !hasRook) {
+        triggerToast('⚠️ Cần có Vua và ít nhất 1 Xe đồng minh!');
+        return;
+      }
+    }
+
+    if (def.id === 'rook_rampage') {
+      let ok = false;
+      for (let r = 0; r < 8 && !ok; r++) {
+        for (let c = 0; c < 8 && !ok; c++) {
+          const p = game.board[r][c];
+          if (
+            p &&
+            p.color === game.turn &&
+            p.type === 'r' &&
+            getRookRampageTargets(game.board, { r, c }, game.turn).length > 0
+          ) {
+            ok = true;
+          }
+        }
+      }
+      if (!ok) {
+        triggerToast('⚠️ Không có Xe nào có quân địch trên đường thẳng!');
+        return;
+      }
+    }
+
+    if (def.id === 'queen_blink') {
+      const enemy = opposite(game.turn);
+      let hasQueen = false;
+      let hasSafeSquare = false;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === game.turn && p.type === 'q') hasQueen = true;
+          if (!p && !hasSafeSquare && !isSquareAttacked(game.board, { r, c }, enemy, game)) {
+            hasSafeSquare = true;
+          }
+        }
+      }
+      if (!hasQueen || !hasSafeSquare) {
+        triggerToast('⚠️ Cần có Hậu và ít nhất 1 ô trống an toàn!');
+        return;
+      }
+    }
+
+    if (def.id === 'swap_allies') {
+      let allies = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = game.board[r][c];
+          if (p && p.color === game.turn) allies += 1;
+        }
+      }
+      if (allies < 2) {
+        triggerToast('⚠️ Cần ít nhất 2 quân đồng minh để Hoán Đổi Vị Trí!');
         return;
       }
     }
@@ -611,6 +1205,15 @@ export function App() {
 
   const handleDraw = () => {
     if (game.status !== 'playing') return;
+    if (onlineSession) {
+      if (onlineSession.drawOfferBy === onlineSession.myColor) {
+        triggerToast('⏳ Đã gửi lời mời hòa, đang chờ đối thủ...');
+        return;
+      }
+      void updateRoomFields(onlineSession.code, { drawOfferBy: onlineSession.myColor });
+      triggerToast('🤝 Đã gửi lời mời hòa tới đối thủ!');
+      return;
+    }
     sound.gameOver();
     const next: GameState = {
       ...game,
@@ -618,8 +1221,65 @@ export function App() {
       result: { winner: 'draw', reason: 'Hai bên đồng ý hòa!' },
     };
     setGame(next);
-    syncOnlineIfNeeded(next);
     setShowGameOverModal(true);
+  };
+
+  const handleStartOnlineMatch = () => {
+    if (!onlineSession || onlineSession.myColor !== 'w') return;
+    void updateRoomFields(onlineSession.code, {
+      status: 'countdown',
+      countdownStartedAt: Date.now(),
+    });
+  };
+
+  const handleRespondDraw = (accept: boolean) => {
+    if (!onlineSession) return;
+    if (accept) {
+      sound.gameOver();
+      const next: GameState = {
+        ...game,
+        status: 'finished',
+        result: { winner: 'draw', reason: 'Hai bên đồng ý hòa!' },
+      };
+      setGame(next);
+      lastSyncedJsonRef.current = JSON.stringify(next);
+      void updateRoomFields(onlineSession.code, {
+        stateJson: JSON.stringify(next),
+        status: 'finished',
+        drawOfferBy: null,
+        turnStartedAt: null,
+      });
+      setShowGameOverModal(true);
+    } else {
+      void updateRoomFields(onlineSession.code, { drawOfferBy: null });
+    }
+  };
+
+  const handleRespondRematch = (accept: boolean) => {
+    if (!onlineSession) return;
+    if (accept) {
+      const freshState = createInitialState(game.settings);
+      const sec = onlineSession.minutes === null ? null : onlineSession.minutes * 60;
+      const freshClocks = { w: sec, b: sec };
+      lastSyncedJsonRef.current = JSON.stringify(freshState);
+      setGame(freshState);
+      setClocks(freshClocks);
+      setSelectedSquare(null);
+      setActiveBuffTarget(null);
+      setViewIndex(null);
+      setShowGameOverModal(false);
+      void updateRoomFields(onlineSession.code, {
+        stateJson: JSON.stringify(freshState),
+        clocks: freshClocks,
+        status: 'countdown',
+        countdownStartedAt: Date.now(),
+        drawOfferBy: null,
+        rematchOfferBy: null,
+        turnStartedAt: null,
+      });
+    } else {
+      void updateRoomFields(onlineSession.code, { rematchOfferBy: null });
+    }
   };
 
   const displayBoard =
@@ -646,6 +1306,9 @@ export function App() {
       ? 'Người chơi 1 (Trắng)'
       : 'Người chơi 2 (Đen)';
 
+    const isChoosingBuff =
+      !!onlineSession && game.pendingBuffDraft?.color === color;
+
     return (
       <PlayerBar
         color={color}
@@ -654,7 +1317,7 @@ export function App() {
         isActiveTurn={
           game.status === 'playing' &&
           game.turn === color &&
-          onlineSession?.status !== 'waiting'
+          (!onlineSession || onlineSession.status === 'playing')
         }
         timeSeconds={clocks[color]}
         capturedPieces={game.capturedBy[color]}
@@ -668,7 +1331,9 @@ export function App() {
             : 0
         }
         kingCaptured={game.kingCaptured[color]}
+        kingLostMoves={game.kingLostMoves?.[color] ?? 0}
         isCheckmateIgnoreKing={game.isCheckmateIgnoreKing && game.turn === color}
+        statusBadge={isChoosingBuff ? '✨ Đang chọn Buff...' : null}
       />
     );
   };
@@ -693,8 +1358,17 @@ export function App() {
       />
 
       <main className="main-workspace">
-        <div className="board-section">
-          <div className="board-column">
+        <div className={`board-section${simplifiedMode ? ' simplified' : ''}`}>
+          <div className="board-column" style={{ position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
+              <button
+                type="button"
+                className={`simplified-toggle-btn${simplifiedMode ? ' active' : ''}`}
+                onClick={() => setSimplifiedMode((v) => !v)}
+              >
+                {simplifiedMode ? '📋 Chế độ đầy đủ' : '✨ Chế độ giản lược'}
+              </button>
+            </div>
             {renderPlayerBar(topColor)}
 
             <ChessBoard
@@ -717,10 +1391,115 @@ export function App() {
                   ? [activeBuffTarget.firstPos]
                   : []
               }
-              isReviewMode={viewIndex !== null}
+              activeBuffId={activeBuffTarget?.def.id}
+              activeBuffStep={activeBuffTarget?.step}
+              activeUltimateAnim={activeUltimateAnim}
+              queenFrenzyColors={{
+                w: game.buffs.w.some((b) => b.defId === 'queen_frenzy'),
+                b: game.buffs.b.some((b) => b.defId === 'queen_frenzy'),
+              }}
+              ownedBuffIds={{
+                w: game.buffs.w.map((b) => b.defId),
+                b: game.buffs.b.map((b) => b.defId),
+              }}
+              sanctifiedSquares={game.sanctifiedSquares}
+              isReviewMode={viewIndex !== null || !!activeUltimateAnim}
             />
 
             {renderPlayerBar(bottomColor)}
+
+            {simplifiedMode && (
+              <div className="simplified-skill-dock">
+                {game.buffs[bottomColor].length === 0 ? (
+                  <span style={{ fontSize: 12, color: '#a8a29e' }}>Chưa có kỹ năng nào</span>
+                ) : (
+                  game.buffs[bottomColor].map((b) => {
+                    const def = BUFF_CATALOG[b.defId];
+                    const isActive = def.kind === 'active';
+                    const canUse =
+                      isActive &&
+                      game.turn === bottomColor &&
+                      game.status === 'playing' &&
+                      !activeUltimateAnim &&
+                      (!onlineSession || onlineSession.myColor === bottomColor);
+                    const hasCharges = !isActive && b.usesLeft !== undefined;
+                    const maxUses = Math.max(1, def.maxUses ?? b.usesLeft ?? 1);
+                    const ratio = hasCharges ? Math.max(0, Math.min(1, (b.usesLeft ?? 0) / maxUses)) : 0;
+                    const circumference = 2 * Math.PI * 22;
+                    return (
+                      <div
+                        key={b.instanceId}
+                        className={`skill-square-tile${isActive ? ' active-skill' : ''}`}
+                        onClick={() => {
+                          if (canUse) handleTriggerActiveBuff(b, def);
+                        }}
+                        style={{ opacity: isActive && !canUse ? 0.55 : 1 }}
+                      >
+                        {isActive && canUse && <div className="vfx-skill-active-ring" />}
+                        {hasCharges && (
+                          <svg viewBox="0 0 52 52" className="skill-charge-ring-svg">
+                            <circle
+                              cx="26"
+                              cy="26"
+                              r="22"
+                              fill="none"
+                              stroke="rgba(255,255,255,0.18)"
+                              strokeWidth="3"
+                            />
+                            <circle
+                              cx="26"
+                              cy="26"
+                              r="22"
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth="3"
+                              strokeDasharray={circumference}
+                              strokeDashoffset={circumference * (1 - ratio)}
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        )}
+                        <span>{def.icon}</span>
+                        <div className="skill-square-tooltip">
+                          <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                            {def.icon} {def.name}
+                            {hasCharges ? ` (${b.usesLeft}/${maxUses})` : ''}
+                          </div>
+                          <div style={{ color: '#cbd5e1' }}>{def.description}</div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {countdownNum !== null && (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(0, 0, 0, 0.55)',
+                  zIndex: 40,
+                  borderRadius: 6,
+                  pointerEvents: 'none',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 72,
+                    fontWeight: 900,
+                    color: countdownNum === 0 ? '#a3d96c' : '#fff',
+                    textShadow: '0 4px 24px rgba(0,0,0,0.8)',
+                  }}
+                >
+                  {countdownNum === 0 ? 'BẮT ĐẦU!' : countdownNum}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="board-strip">
@@ -774,6 +1553,7 @@ export function App() {
             handleNewGame(selectedMinutes);
             triggerToast('Đã rời phòng Online.');
           }}
+          onStartOnlineMatch={handleStartOnlineMatch}
         />
       </main>
 
@@ -822,6 +1602,7 @@ export function App() {
               triggerToast(`✨ Đã thay thế bằng: ${picked.icon} ${picked.name}`);
             }
           }}
+          timeLeft={onlineSession ? buffDraftTimeLeft : null}
         />
       )}
 
@@ -873,10 +1654,105 @@ export function App() {
       {showGameOverModal && (
         <GameOverModal
           game={game}
-          onNewGame={() => handleNewGame(selectedMinutes)}
+          isOnline={!!onlineSession}
+          rematchPending={
+            !!onlineSession && onlineSession.rematchOfferBy === onlineSession.myColor
+          }
+          onNewGame={() => {
+            if (onlineSession) {
+              void updateRoomFields(onlineSession.code, {
+                rematchOfferBy: onlineSession.myColor,
+              });
+              triggerToast('🔄 Đã gửi lời mời tái đấu tới đối thủ!');
+            } else {
+              handleNewGame(selectedMinutes);
+            }
+          }}
           onClose={() => setShowGameOverModal(false)}
         />
       )}
+
+      {onlineSession &&
+        onlineSession.drawOfferBy &&
+        onlineSession.drawOfferBy !== onlineSession.myColor && (
+          <div
+            style={{
+              position: 'fixed',
+              top: 20,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: '#211f1d',
+              color: '#fff',
+              border: '1.5px solid #81b64c',
+              borderRadius: 8,
+              padding: '12px 18px',
+              fontSize: 13.5,
+              fontWeight: 600,
+              boxShadow: '0 8px 28px rgba(0,0,0,0.65)',
+              zIndex: 80,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <span>🤝 Đối thủ xin hòa! Bạn có chấp nhận không?</span>
+            <button
+              className="chess-btn-primary"
+              style={{ padding: '4px 12px', fontSize: 12.5 }}
+              onClick={() => handleRespondDraw(true)}
+            >
+              Chấp nhận
+            </button>
+            <button
+              className="chess-btn-secondary"
+              style={{ padding: '4px 12px', fontSize: 12.5 }}
+              onClick={() => handleRespondDraw(false)}
+            >
+              Từ chối
+            </button>
+          </div>
+        )}
+
+      {onlineSession &&
+        onlineSession.rematchOfferBy &&
+        onlineSession.rematchOfferBy !== onlineSession.myColor && (
+          <div
+            style={{
+              position: 'fixed',
+              top: 20,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: '#211f1d',
+              color: '#fff',
+              border: '1.5px solid #81b64c',
+              borderRadius: 8,
+              padding: '12px 18px',
+              fontSize: 13.5,
+              fontWeight: 600,
+              boxShadow: '0 8px 28px rgba(0,0,0,0.65)',
+              zIndex: 80,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <span>🔄 Đối thủ muốn tái đấu! Bạn có đồng ý không?</span>
+            <button
+              className="chess-btn-primary"
+              style={{ padding: '4px 12px', fontSize: 12.5 }}
+              onClick={() => handleRespondRematch(true)}
+            >
+              Chấp nhận
+            </button>
+            <button
+              className="chess-btn-secondary"
+              style={{ padding: '4px 12px', fontSize: 12.5 }}
+              onClick={() => handleRespondRematch(false)}
+            >
+              Từ chối
+            </button>
+          </div>
+        )}
 
       {toast && (
         <div

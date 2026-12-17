@@ -588,18 +588,20 @@ body,
 
 .tier-progress-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .tier-prog-card {
   background: #1e1c1a;
   border: 1px solid #33302c;
   border-radius: 4px;
-  padding: 3px 5px;
+  padding: 4px 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .tier-prog-card.disabled {
@@ -1037,4 +1039,518 @@ body,
   font-size: 13px;
   line-height: 1.55;
   color: #d6d4d0;
+}
+
+
+/* =========================================
+   ULTIMATE SKILL TARGETING & TIME-FREEZE VFX
+   ========================================= */
+@keyframes vfxSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes vfxTimeFreeze {
+  0% { backdrop-filter: saturate(1) brightness(1); background: rgba(2, 6, 23, 0); }
+  15% { backdrop-filter: saturate(0.3) brightness(0.68); background: rgba(2, 6, 23, 0.42); }
+  85% { backdrop-filter: saturate(0.3) brightness(0.68); background: rgba(2, 6, 23, 0.42); }
+  100% { backdrop-filter: saturate(1) brightness(1); background: rgba(2, 6, 23, 0); }
+}
+
+@keyframes vfxBannerPop {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.9); }
+  15% { opacity: 1; transform: translateY(0) scale(1.03); }
+  85% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-8px) scale(0.95); }
+}
+
+@keyframes vfxBloodLine {
+  0% { stroke-dashoffset: 24; opacity: 0.2; }
+  35% { stroke-dashoffset: 0; opacity: 1; }
+  85% { stroke-dashoffset: 0; opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+@keyframes vfxSacrificeCollapse {
+  0% { transform: rotate(0deg) scale(1); opacity: 1; }
+  30% { transform: rotate(-18deg) scale(1.06); opacity: 1; }
+  65% { transform: rotate(-22deg) scale(0.98); opacity: 0.85; }
+  100% { transform: rotate(-35deg) translateY(14px) scale(0.35); opacity: 0; }
+}
+
+@keyframes vfxPawnAscend {
+  0% { transform: translateY(0) scale(0.95); filter: brightness(1); }
+  45% { transform: translateY(-14px) scale(1.22); filter: brightness(1.6); }
+  70% { transform: translateY(-10px) scale(1.32); filter: brightness(2.1); }
+  100% { transform: translateY(0) scale(1); filter: brightness(1); }
+}
+
+@keyframes vfxPromoteBurst {
+  0% { transform: scale(0.3); opacity: 0; }
+  55% { transform: scale(1.45); opacity: 0.95; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+@keyframes vfxMeteorFall {
+  0% { transform: translate(420px, -420px) scale(2.4); opacity: 0.2; }
+  12% { opacity: 1; }
+  48% { transform: translate(0, 0) scale(1.05); opacity: 1; }
+  58% { transform: translate(0, 0) scale(0.2); opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes vfxMeteorTrail {
+  0% { transform: translate(420px, -420px) scale(2.0); opacity: 0; }
+  18% { opacity: 0.55; }
+  48% { transform: translate(0, 0) scale(0.8); opacity: 0.45; }
+  60% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@keyframes vfxMeteorShockwave {
+  0%, 50% { transform: scale(0.15); opacity: 0; }
+  60% { transform: scale(0.5); opacity: 1; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+
+@keyframes vfxImmortalPulse {
+  0% { transform: translate(-50%, -50%) scale(0.6); opacity: 0; }
+  30% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
+  80% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; }
+}
+
+@keyframes vfxFrenzyRing {
+  0% { transform: scale(0.5) rotate(0deg); opacity: 0; }
+  25% { transform: scale(1.05) rotate(60deg); opacity: 1; }
+  80% { transform: scale(1) rotate(160deg); opacity: 0.85; }
+  100% { transform: scale(1.2) rotate(220deg); opacity: 0; }
+}
+
+.vfx-timefreeze-backdrop {
+  animation: vfxTimeFreeze 2.1s ease-in-out forwards;
+}
+
+.vfx-banner-pop {
+  animation: vfxBannerPop 2.0s ease-out forwards;
+}
+
+.vfx-magic-circle-3x3 {
+  animation: vfxSpinSlow 6s linear infinite;
+}
+
+.vfx-target-magic-circle {
+  animation: vfxSpinSlow 4.5s linear infinite;
+}
+
+.vfx-blood-line {
+  animation: vfxBloodLine 1.9s ease-out forwards;
+}
+
+.vfx-crack-pulse {
+  animation: vfxPromoteBurst 1.8s ease-out forwards;
+}
+
+.vfx-sacrifice-collapse {
+  animation: vfxSacrificeCollapse 1.95s ease-in-out forwards;
+}
+
+.vfx-pawn-ascend {
+  animation: vfxPawnAscend 2.0s ease-in-out forwards;
+}
+
+.vfx-promote-burst {
+  animation: vfxPromoteBurst 1.85s ease-out forwards;
+}
+
+.vfx-meteor-fall {
+  animation: vfxMeteorFall 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-meteor-shockwave {
+  animation: vfxMeteorShockwave 1.5s ease-out forwards;
+}
+
+.vfx-meteor-crater {
+  animation: vfxMeteorShockwave 1.5s ease-out forwards;
+}
+
+.vfx-immortal-pulse {
+  animation: vfxImmortalPulse 1.55s ease-out forwards;
+}
+
+.vfx-frenzy-ring {
+  animation: vfxFrenzyRing 1.45s ease-out forwards;
+}
+
+
+/* Pure CSS layout classes for UltimateVFXOverlay & ChessBoard targeting (no Tailwind) */
+.vfx-target-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+.vfx-stamped-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+  padding: 3px;
+  box-sizing: border-box;
+  filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.95));
+}
+
+.vfx-overlay-root.meteor {
+  overflow: visible;
+}
+
+.vfx-timefreeze-backdrop {
+  position: absolute;
+  inset: 0;
+}
+
+.vfx-banner-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12px;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  padding: 0 12px;
+}
+
+.vfx-banner {
+  border-radius: 12px;
+  border: 1.5px solid rgba(251, 191, 36, 0.75);
+  background: rgba(2, 6, 23, 0.9);
+  padding: 6px 16px;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 28px rgba(251, 191, 36, 0.45);
+  color: #fef3c7;
+}
+
+.vfx-banner.meteor {
+  border-color: rgba(249, 115, 22, 0.85);
+  box-shadow: 0 0 28px rgba(249, 115, 22, 0.5);
+  color: #ffedd5;
+}
+
+.vfx-banner.immortal {
+  border-color: rgba(34, 211, 238, 0.85);
+  box-shadow: 0 0 28px rgba(34, 211, 238, 0.5);
+  color: #cffafe;
+}
+
+.vfx-banner.frenzy {
+  border-color: rgba(244, 63, 94, 0.85);
+  box-shadow: 0 0 28px rgba(244, 63, 94, 0.5);
+  color: #ffe4e6;
+}
+
+.vfx-banner-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.vfx-banner-sub {
+  font-size: 11px;
+  opacity: 0.88;
+}
+
+.vfx-svg-full {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.vfx-abs-center {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vfx-piece-box {
+  width: 82%;
+  height: 82%;
+}
+
+.vfx-promote-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgba(252, 211, 77, 0.75);
+  filter: blur(10px);
+}
+
+.vfx-meteor-ball {
+  position: absolute;
+  width: 42px;
+  height: 42px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, #fef08a, #f97316 55%, #b91c1c);
+  box-shadow: 0 0 28px #f97316, 0 0 48px #ef4444;
+}
+
+.vfx-meteor-ring {
+  position: absolute;
+  inset: 8px;
+  border-radius: 9999px;
+  border: 4px solid rgba(251, 146, 60, 0.92);
+  background: rgba(249, 115, 22, 0.25);
+}
+
+.vfx-meteor-glow {
+  position: absolute;
+  width: 54%;
+  height: 54%;
+  border-radius: 9999px;
+  background: rgba(249, 115, 22, 0.45);
+  filter: blur(6px);
+}
+
+.vfx-immortal-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid #67e8f9;
+  background: rgba(34, 211, 238, 0.28);
+  box-shadow: 0 0 24px #22d3ee;
+}
+
+.vfx-frenzy-ring-outer {
+  position: absolute;
+  inset: 4px;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(244, 63, 94, 0.92);
+  background: rgba(244, 63, 94, 0.16);
+  box-shadow: 0 0 28px rgba(244, 63, 94, 0.65);
+}
+
+.vfx-frenzy-ring-inner {
+  position: absolute;
+  inset: 22px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(251, 191, 36, 0.85);
+}
+
+
+@keyframes vfxBoardShake {
+  0%, 42%, 100% { transform: translate(0, 0) rotate(0deg); }
+  46% { transform: translate(-7px, 5px) rotate(-0.7deg); }
+  50% { transform: translate(8px, -6px) rotate(0.7deg); }
+  54% { transform: translate(-6px, -4px) rotate(-0.5deg); }
+  58% { transform: translate(5px, 5px) rotate(0.4deg); }
+  62% { transform: translate(-4px, 2px) rotate(-0.25deg); }
+  68% { transform: translate(2px, -2px) rotate(0.15deg); }
+}
+
+@keyframes vfxLightningDash {
+  0% { stroke-dashoffset: 40; opacity: 0.7; }
+  50% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: -40; opacity: 0.7; }
+}
+
+.board-wrapper.vfx-shake,
+.chess-board.vfx-shake {
+  animation: vfxBoardShake 1.55s ease-out;
+}
+
+.vfx-frenzy-3x3-follow {
+  position: absolute;
+  width: 37.5%;
+  height: 37.5%;
+  pointer-events: none;
+  z-index: 12;
+  transform: translate(-50%, -50%);
+}
+
+.vfx-lightning-rect {
+  animation: vfxLightningDash 0.85s linear infinite;
+}
+
+
+@keyframes vfxFrenzyReadyPulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.1); filter: brightness(1.55); }
+}
+
+.vfx-frenzy-3x3-follow.dim {
+  opacity: 0.25;
+}
+
+.vfx-frenzy-3x3-follow.ready {
+  opacity: 1;
+}
+
+.vfx-frenzy-3x3-follow.ready svg {
+  animation: vfxFrenzyReadyPulse 1.15s ease-in-out infinite;
+}
+
+
+.vfx-overlay-root {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 3px;
+}
+
+.vfx-meteor-trail-1 {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.75), rgba(185, 28, 28, 0.2));
+  filter: blur(4px);
+  animation: vfxMeteorTrail 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.04s forwards;
+}
+
+.vfx-meteor-trail-2 {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.65), rgba(234, 88, 12, 0.1));
+  filter: blur(6px);
+  animation: vfxMeteorTrail 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+
+/* =========================================
+   SIMPLIFIED MODE (CHẾ ĐỘ GIẢN LƯỢC)
+   ========================================= */
+.simplified-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #44403c;
+  background: #262421;
+  color: #e7e5e4;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.simplified-toggle-btn:hover {
+  background: #33302c;
+  border-color: #81b64c;
+}
+
+.simplified-toggle-btn.active {
+  background: rgba(129, 182, 76, 0.18);
+  border-color: #81b64c;
+  color: #bef264;
+}
+
+.board-section.simplified {
+  justify-content: center;
+}
+
+.board-section.simplified ~ .right-panel {
+  display: none !important;
+}
+
+.simplified-skill-dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  min-height: 54px;
+}
+
+.skill-square-tile {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: #1e1c1a;
+  border: 1.5px solid #44403c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  cursor: default;
+  user-select: none;
+}
+
+.skill-square-tile.active-skill {
+  cursor: pointer;
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+}
+
+@keyframes vfxGreenPulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.16); opacity: 0.45; }
+}
+
+.vfx-skill-active-ring {
+  position: absolute;
+  inset: -5px;
+  border-radius: 12px;
+  border: 2px solid #22c55e;
+  pointer-events: none;
+  animation: vfxGreenPulse 1.4s ease-in-out infinite;
+}
+
+.skill-charge-ring-svg {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  pointer-events: none;
+  transform: rotate(-90deg);
+}
+
+.skill-square-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 210px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid #475569;
+  color: #f8fafc;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 60;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.skill-square-tile:hover .skill-square-tooltip {
+  opacity: 1;
+}
+
+
+@keyframes vfxTetherFlow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+.vfx-tether-line {
+  animation: vfxTetherFlow 0.7s linear infinite;
 }

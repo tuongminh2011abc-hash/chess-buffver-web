@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
-import type { Board, Color, Move, PieceType, Pos } from '../engine/types';
+import React, { useEffect, useRef, useState } from 'react';
+import type { Board, BuffId, Color, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
+import { hasQueenFrenzySupport } from '../engine/chessEngine';
 import { ChessPieceSvg } from './ChessPieces';
+import { UltimateVFXOverlay } from './UltimateVFXOverlay';
 
 interface Arrow {
   from: Pos;
@@ -22,6 +24,12 @@ interface ChessBoardProps {
   // Active buff targeting
   buffTargetSquares: Pos[];
   buffSelectedSquares: Pos[];
+  activeBuffId?: BuffId;
+  activeBuffStep?: number;
+  activeUltimateAnim?: UltimateAnimEvent | null;
+  queenFrenzyColors?: { w: boolean; b: boolean };
+  ownedBuffIds?: { w: BuffId[]; b: BuffId[] };
+  sanctifiedSquares?: { r: number; c: number; owner: Color }[];
   isReviewMode: boolean;
 }
 
@@ -34,6 +42,7 @@ function posEq(a: Pos | null | undefined, b: Pos | null | undefined): boolean {
 export const ChessBoard: React.FC<ChessBoardProps> = ({
   board,
   flipped,
+  turn,
   inCheck,
   lastMove,
   legalMoves,
@@ -44,12 +53,53 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onSelectPromotion,
   buffTargetSquares,
   buffSelectedSquares,
+  activeBuffId,
+  activeBuffStep,
+  activeUltimateAnim,
+  queenFrenzyColors,
+  ownedBuffIds,
+  sanctifiedSquares,
   isReviewMode,
 }) => {
   const [rightMarked, setRightMarked] = useState<string[]>([]);
   const [arrows, setArrows] = useState<Arrow[]>([]);
   const rightDragStart = useRef<Pos | null>(null);
-  const dragFrom = useRef<Pos | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [dragState, setDragState] = useState<{
+    from: Pos;
+    piece: Piece;
+    x: number;
+    y: number;
+    squareSize: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!dragState) return;
+    const handleMove = (e: PointerEvent) => {
+      setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+    };
+    const handleUp = (e: PointerEvent) => {
+      const rect = boardRef.current?.getBoundingClientRect();
+      if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        const colIdx = Math.min(7, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 8)));
+        const rowIdx = Math.min(7, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * 8)));
+        const to: Pos = {
+          r: flipped ? 7 - rowIdx : rowIdx,
+          c: flipped ? 7 - colIdx : colIdx,
+        };
+        if (!posEq(dragState.from, to)) {
+          onPieceDrop(dragState.from, to);
+        }
+      }
+      setDragState(null);
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+    };
+  }, [dragState, flipped, onPieceDrop]);
 
   const displayRows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const displayCols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
@@ -106,8 +156,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const promoChoices: PieceType[] = ['q', 'r', 'b', 'n'];
 
   return (
-    <div className="board-wrapper" onContextMenu={handleContextMenu}>
-      <div className="board-grid">
+    <div
+      className={`board-wrapper${activeUltimateAnim?.type === 'meteor_strike' ? ' vfx-shake' : ''}`}
+      onContextMenu={handleContextMenu}
+    >
+      <div ref={boardRef} className="board-grid">
         {displayRows.map((r, rScreenIdx) =>
           displayCols.map((c, cScreenIdx) => {
             const pos = { r, c };
@@ -144,22 +197,90 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 onClick={() => handleLeftClick(pos)}
                 onMouseDown={(e) => handleMouseDown(e, pos)}
                 onMouseUp={(e) => handleMouseUp(e, pos)}
-                onDragOver={(e) => {
-                  if (!isReviewMode) e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (isReviewMode) return;
-                  if (dragFrom.current) {
-                    onPieceDrop(dragFrom.current, pos);
-                    dragFrom.current = null;
-                  }
-                }}
               >
                 {showRankCoord && <span className="coord-rank">{8 - r}</span>}
                 {showFileCoord && <span className="coord-file">{FILES[c]}</span>}
 
                 {isKingInCheckHere && <div className="check-glow" />}
+
+                {/* Permanent Celestial Judgment cracked-earth mark */}
+                {sanctifiedSquares?.some((sq) => sq.r === r && sq.c === c) && (
+                  <svg
+                    viewBox="0 0 100 100"
+                    className="vfx-target-svg"
+                    style={{ zIndex: 8, padding: 0 }}
+                  >
+                    <rect x="2" y="2" width="96" height="96" fill="rgba(28, 25, 23, 0.34)" />
+                    <path
+                      d="M50 50 L18 14 M50 50 L84 18 M50 50 L14 78 M50 50 L86 82 M50 50 L50 6 M50 50 L92 52"
+                      stroke="#1c1917"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                    <path
+                      d="M50 50 L18 14 M50 50 L84 18 M50 50 L14 78 M50 50 L86 82 M50 50 L50 6 M50 50 L92 52"
+                      stroke="#f59e0b"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      fill="none"
+                      opacity="0.9"
+                    />
+                    <circle cx="50" cy="50" r="10" fill="#1c1917" stroke="#fbbf24" strokeWidth="2" />
+                  </svg>
+                )}
+
+                {/* Custom Ultimate Buff Targeting Visuals */}
+                {activeBuffId === 'instant_promote' &&
+                  ((activeBuffStep === 1 && isBuffTarget) ||
+                    (activeBuffStep !== undefined && activeBuffStep > 1 && posEq(buffSelectedSquares[0], pos))) && (
+                    <svg
+                      viewBox="0 0 100 100"
+                      className="vfx-target-svg vfx-target-magic-circle"
+                    >
+                      <circle cx="50" cy="50" r="44" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" strokeWidth="3" strokeDasharray="8 5" />
+                      <circle cx="50" cy="50" r="34" fill="none" stroke="#fde68a" strokeWidth="1.5" />
+                      <polygon points="50,10 84,70 16,70" fill="none" stroke="#fbbf24" strokeWidth="1.5" opacity="0.8" />
+                    </svg>
+                  )}
+
+                {activeBuffId === 'instant_promote' &&
+                  activeBuffStep !== undefined &&
+                  activeBuffStep > 1 &&
+                  isBuffTarget && (
+                    <svg
+                      viewBox="0 0 100 100"
+                      className="vfx-target-svg"
+                    >
+                      <circle cx="50" cy="50" r="42" fill="rgba(239,68,68,0.2)" stroke="#ef4444" strokeWidth="2.5" strokeDasharray="6 4" />
+                      <path d="M26 26 L74 74 M74 26 L26 74" stroke="#f87171" strokeWidth="5" strokeLinecap="round" opacity="0.85" />
+                    </svg>
+                  )}
+
+                {activeBuffId === 'instant_promote' &&
+                  activeBuffStep !== undefined &&
+                  activeBuffStep > 1 &&
+                  isBuffSelected &&
+                  !posEq(buffSelectedSquares[0], pos) && (
+                    <svg
+                      viewBox="0 0 100 100"
+                      className="vfx-stamped-svg"
+                    >
+                      <circle cx="50" cy="50" r="42" fill="rgba(185,28,28,0.28)" stroke="#ef4444" strokeWidth="3" />
+                      <path d="M22 22 L78 78 M78 22 L22 78" stroke="#ef4444" strokeWidth="8" strokeLinecap="round" />
+                      <path d="M22 22 L78 78 M78 22 L22 78" stroke="#fecaca" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
+                  )}
+
+                {activeBuffId === 'meteor_strike' && isBuffTarget && (
+                  <svg
+                    viewBox="0 0 100 100"
+                    className="vfx-target-svg vfx-target-magic-circle"
+                  >
+                    <circle cx="50" cy="50" r="42" fill="rgba(249,115,22,0.2)" stroke="#f97316" strokeWidth="3" strokeDasharray="7 5" />
+                    <path d="M50 8 L50 24 M50 76 L50 92 M8 50 L24 50 M76 50 L92 50" stroke="#fdba74" strokeWidth="3" strokeLinecap="round" />
+                  </svg>
+                )}
 
                 {legalMoveHere && !piece && (
                   <div className={`legal-dot ${legalMoveHere.buffTag ? 'buff-move' : ''}`} />
@@ -171,15 +292,26 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 {piece && (
                   <div
                     className="piece-container"
-                    draggable={!isReviewMode}
-                    onDragStart={(e) => {
-                      if (isReviewMode) return;
-                      dragFrom.current = pos;
-                      e.dataTransfer.effectAllowed = 'move';
-                      onSquareClick(pos);
+                    style={{
+                      opacity: dragState && posEq(dragState.from, pos) ? 0.15 : 1,
+                      touchAction: 'none',
+                      cursor: !isReviewMode && piece.color === turn ? 'grab' : 'pointer',
                     }}
-                    onDragEnd={() => {
-                      dragFrom.current = null;
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || isReviewMode || activeBuffId) return;
+                      if (piece.color !== turn) return;
+                      const rect = boardRef.current?.getBoundingClientRect();
+                      const sqSize = rect ? rect.width / 8 : 68;
+                      setRightMarked([]);
+                      setArrows([]);
+                      onSquareClick(pos);
+                      setDragState({
+                        from: pos,
+                        piece,
+                        x: e.clientX,
+                        y: e.clientY,
+                        squareSize: sqSize,
+                      });
                     }}
                   >
                     <ChessPieceSvg type={piece.type} color={piece.color} />
@@ -257,6 +389,289 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             );
           })}
         </svg>
+      )}
+
+      {/* Queen Frenzy 3x3 Square Lightning Aura following each Queen */}
+      {queenFrenzyColors &&
+        board.flatMap((row, r) =>
+          row.map((p, c) => {
+            if (!p || p.type !== 'q' || !queenFrenzyColors[p.color]) return null;
+            const col = flipped ? 7 - c : c;
+            const rowIdx = flipped ? 7 - r : r;
+            const isReady = hasQueenFrenzySupport(board, { r, c }, p.color);
+            return (
+              <div
+                key={`frenzy-${p.color}-${r}-${c}`}
+                className={`vfx-frenzy-3x3-follow ${isReady ? 'ready' : 'dim'}`}
+                style={{
+                  left: `${(col + 0.5) * 12.5}%`,
+                  top: `${(rowIdx + 0.5) * 12.5}%`,
+                }}
+              >
+                <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
+                  <rect
+                    x="3"
+                    y="3"
+                    width="114"
+                    height="114"
+                    rx="6"
+                    fill="rgba(244, 63, 94, 0.06)"
+                    stroke="#f43f5e"
+                    strokeWidth="2.5"
+                    strokeDasharray="12 6 4 6"
+                    className="vfx-lightning-rect"
+                    style={{ filter: 'drop-shadow(0 0 6px #f43f5e)' }}
+                  />
+                  <rect
+                    x="7"
+                    y="7"
+                    width="106"
+                    height="106"
+                    rx="4"
+                    fill="none"
+                    stroke="#fbbf24"
+                    strokeWidth="1.2"
+                    strokeDasharray="8 10"
+                    className="vfx-lightning-rect"
+                  />
+                </svg>
+              </div>
+            );
+          })
+        )}
+
+      {/* Knight Aura (3x3 Purple), Pawn Guard (3x3 Emerald), Rook Snipe (Cyan link), Pawn Rally (Amber link) */}
+      {ownedBuffIds && (() => {
+        const hasKnightAura = (col: Color) => ownedBuffIds[col].includes('knight_aura');
+        const hasPawnGuard = (col: Color) => ownedBuffIds[col].includes('pawn_guard');
+        const hasRookSnipe = (col: Color) => ownedBuffIds[col].includes('rook_snipe');
+        const hasPawnRally = (col: Color) => ownedBuffIds[col].includes('pawn_rally');
+
+        const auras: React.ReactNode[] = [];
+        const links: React.ReactNode[] = [];
+
+        const rooksByColor: Record<Color, Pos[]> = { w: [], b: [] };
+
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (!p) continue;
+            const col = flipped ? 7 - c : c;
+            const rowIdx = flipped ? 7 - r : r;
+
+            // Knight Aura 3x3 (Purple)
+            if (p.type === 'n' && hasKnightAura(p.color)) {
+              let hasEnemyInside = false;
+              for (let dr = -1; dr <= 1 && !hasEnemyInside; dr++) {
+                for (let dc = -1; dc <= 1 && !hasEnemyInside; dc++) {
+                  if (dr === 0 && dc === 0) continue;
+                  const nr = r + dr;
+                  const nc = c + dc;
+                  if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                    const adj = board[nr][nc];
+                    if (adj && adj.color !== p.color) hasEnemyInside = true;
+                  }
+                }
+              }
+              auras.push(
+                <div
+                  key={`kaura-${p.color}-${r}-${c}`}
+                  className={`vfx-frenzy-3x3-follow ${hasEnemyInside ? 'ready' : 'dim'}`}
+                  style={{ left: `${(col + 0.5) * 12.5}%`, top: `${(rowIdx + 0.5) * 12.5}%` }}
+                >
+                  <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
+                    <rect
+                      x="4"
+                      y="4"
+                      width="112"
+                      height="112"
+                      rx="8"
+                      fill="rgba(168, 85, 247, 0.06)"
+                      stroke="#a855f7"
+                      strokeWidth="2.5"
+                      strokeDasharray="10 6"
+                      className="vfx-lightning-rect"
+                      style={{ filter: 'drop-shadow(0 0 6px #a855f7)' }}
+                    />
+                  </svg>
+                </div>
+              );
+            }
+
+            // Pawn Guard 3x3 around King (Emerald)
+            if (p.type === 'k' && hasPawnGuard(p.color)) {
+              let hasPawnInside = false;
+              for (let dr = -1; dr <= 1 && !hasPawnInside; dr++) {
+                for (let dc = -1; dc <= 1 && !hasPawnInside; dc++) {
+                  if (dr === 0 && dc === 0) continue;
+                  const nr = r + dr;
+                  const nc = c + dc;
+                  if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                    const adj = board[nr][nc];
+                    if (adj && adj.color === p.color && adj.type === 'p') hasPawnInside = true;
+                  }
+                }
+              }
+              auras.push(
+                <div
+                  key={`pguard-${p.color}-${r}-${c}`}
+                  className={`vfx-frenzy-3x3-follow ${hasPawnInside ? 'ready' : 'dim'}`}
+                  style={{ left: `${(col + 0.5) * 12.5}%`, top: `${(rowIdx + 0.5) * 12.5}%` }}
+                >
+                  <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
+                    <rect
+                      x="5"
+                      y="5"
+                      width="110"
+                      height="110"
+                      rx="10"
+                      fill="rgba(16, 185, 129, 0.06)"
+                      stroke="#10b981"
+                      strokeWidth="2.5"
+                      strokeDasharray="8 6"
+                      className="vfx-lightning-rect"
+                      style={{ filter: 'drop-shadow(0 0 6px #10b981)' }}
+                    />
+                  </svg>
+                </div>
+              );
+            }
+
+            // Collect Rooks for Rook Snipe link
+            if (p.type === 'r' && hasRookSnipe(p.color)) {
+              rooksByColor[p.color].push({ r, c });
+            }
+
+            // Pawn Rally link between horizontally adjacent allied Pawns (Amber)
+            if (p.type === 'p' && hasPawnRally(p.color) && c + 1 < 8) {
+              const rightP = board[r][c + 1];
+              if (rightP && rightP.color === p.color && rightP.type === 'p') {
+                const c2 = flipped ? 7 - (c + 1) : c + 1;
+                links.push(
+                  <g key={`prally-${p.color}-${r}-${c}`}>
+                    <line
+                      x1={(col + 0.5) * 12.5}
+                      y1={(rowIdx + 0.5) * 12.5}
+                      x2={(c2 + 0.5) * 12.5}
+                      y2={(rowIdx + 0.5) * 12.5}
+                      stroke="rgba(245, 158, 11, 0.35)"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={(col + 0.5) * 12.5}
+                      y1={(rowIdx + 0.5) * 12.5}
+                      x2={(c2 + 0.5) * 12.5}
+                      y2={(rowIdx + 0.5) * 12.5}
+                      stroke="#fbbf24"
+                      strokeWidth="1.2"
+                      strokeDasharray="4 2"
+                      className="vfx-tether-line"
+                    />
+                    <circle cx={(col + 0.5) * 12.5} cy={(rowIdx + 0.5) * 12.5} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
+                    <circle cx={(c2 + 0.5) * 12.5} cy={(rowIdx + 0.5) * 12.5} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
+                  </g>
+                );
+              }
+            }
+          }
+        }
+
+        // Rook Snipe connected Rooks (Cyan)
+        (['w', 'b'] as Color[]).forEach((side) => {
+          const rks = rooksByColor[side];
+          for (let i = 0; i < rks.length; i++) {
+            for (let j = i + 1; j < rks.length; j++) {
+              const a = rks[i];
+              const b = rks[j];
+              if (a.r !== b.r && a.c !== b.c) continue;
+              const dr = Math.sign(b.r - a.r);
+              const dc = Math.sign(b.c - a.c);
+              let nr = a.r + dr;
+              let nc = a.c + dc;
+              let clear = true;
+              while (nr !== b.r || nc !== b.c) {
+                if (board[nr][nc]) {
+                  clear = false;
+                  break;
+                }
+                nr += dr;
+                nc += dc;
+              }
+              if (clear) {
+                const ax = (flipped ? 7 - a.c : a.c) + 0.5;
+                const ay = (flipped ? 7 - a.r : a.r) + 0.5;
+                const bx = (flipped ? 7 - b.c : b.c) + 0.5;
+                const by = (flipped ? 7 - b.r : b.r) + 0.5;
+                links.push(
+                  <g key={`rsnipe-${side}-${i}-${j}`}>
+                    <line
+                      x1={ax * 12.5}
+                      y1={ay * 12.5}
+                      x2={bx * 12.5}
+                      y2={by * 12.5}
+                      stroke="rgba(6, 182, 212, 0.35)"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={ax * 12.5}
+                      y1={ay * 12.5}
+                      x2={bx * 12.5}
+                      y2={by * 12.5}
+                      stroke="#22d3ee"
+                      strokeWidth="1.35"
+                      strokeDasharray="5 3"
+                      className="vfx-tether-line"
+                    />
+                    <circle cx={ax * 12.5} cy={ay * 12.5} r="4.8" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.9" />
+                    <circle cx={bx * 12.5} cy={by * 12.5} r="4.8" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.9" />
+                  </g>
+                );
+              }
+            }
+          }
+        });
+
+        return (
+          <>
+            {auras}
+            {links.length > 0 && (
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 13 }}
+              >
+                {links}
+              </svg>
+            )}
+          </>
+        );
+      })()}
+
+      {/* Ultimate Skill Time-Freeze VFX Overlay */}
+      {activeUltimateAnim && (
+        <UltimateVFXOverlay event={activeUltimateAnim} flipped={flipped} />
+      )}
+
+      {/* Floating enlarged dragged piece */}
+      {dragState && (
+        <div
+          style={{
+            position: 'fixed',
+            left: dragState.x,
+            top: dragState.y,
+            width: dragState.squareSize,
+            height: dragState.squareSize,
+            transform: 'translate(-50%, -50%) scale(1.26)',
+            pointerEvents: 'none',
+            zIndex: 100,
+            filter: 'drop-shadow(0 12px 20px rgba(0, 0, 0, 0.48))',
+            transition: 'transform 0.08s ease-out',
+          }}
+        >
+          <ChessPieceSvg type={dragState.piece.type} color={dragState.piece.color} />
+        </div>
       )}
 
       {/* Promotion Picker */}

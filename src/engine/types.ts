@@ -28,21 +28,38 @@ export type BuffId =
   | 'pawn_sidestep'
   | 'pawn_forward_capture'
   | 'pawn_revive'
+  | 'pawn_armor'
+  | 'pawn_double_step'
+  | 'pawn_guard'
+  | 'pawn_diagonal_step'
+  | 'pawn_rally'
+  | 'bishop_step'
+  | 'rook_nudge'
+  | 'king_sidestep'
   // Trung cấp (Uncommon - max 3)
   | 'knight_step'
   | 'bishop_pierce'
   | 'swap_allies'
   | 'freeze_enemy'
+  | 'knight_double_jump'
+  | 'bishop_shadow'
+  | 'rook_castle_any'
+  | 'knight_aura'
+  | 'pawn_promote_early'
   // Cao cấp (Rare - max 2)
   | 'rook_pierce'
   | 'rook_armor'
   | 'rook_snipe'
   | 'double_turn'
+  | 'rook_rampage'
+  | 'queen_blink'
   // Tối thượng (Ultimate - max 1)
   | 'queen_immortal'
   | 'queen_frenzy'
   | 'meteor_strike'
-  | 'instant_promote';
+  | 'instant_promote'
+  | 'void_banish'
+  | 'celestial_judgment';
 
 export interface BuffDef {
   id: BuffId;
@@ -53,6 +70,7 @@ export interface BuffDef {
   maxUses?: number;
   description: string;
   shortDesc: string;
+  detailNotes?: string;
   icon: string;
 }
 
@@ -93,6 +111,7 @@ export interface Move {
   promotion?: PieceType;
   buffTag?: string;
   usedPierce?: boolean;
+  usedShadow?: boolean;
 }
 
 export interface HistoryEntry {
@@ -104,6 +123,39 @@ export interface HistoryEntry {
   buffGained?: { color: Color; buff: BuffDef };
   buffUsed?: { color: Color; buffName: string };
   kingLost?: Color;
+}
+
+export interface UltimateAnimEvent {
+  id: string;
+  type:
+    | 'instant_promote'
+    | 'meteor_strike'
+    | 'queen_immortal'
+    | 'queen_frenzy'
+    | 'void_banish'
+    | 'celestial_judgment';
+  color: Color;
+  instantPromote?: {
+    pawnPos: Pos;
+    sacrifices: Pos[];
+  };
+  meteorStrike?: {
+    targetPos: Pos;
+  };
+  queenImmortal?: {
+    fromPos: Pos;
+    toPos: Pos;
+  };
+  queenFrenzy?: {
+    queenPos: Pos;
+    allies: Pos[];
+  };
+  voidBanish?: {
+    targetPos: Pos;
+  };
+  celestialJudgment?: {
+    targetPos: Pos;
+  };
 }
 
 export interface GameState {
@@ -138,6 +190,10 @@ export interface GameState {
     w: boolean;
     b: boolean;
   };
+  kingLostMoves?: {
+    w: number;
+    b: number;
+  };
   inCheck: {
     w: boolean;
     b: boolean;
@@ -147,6 +203,10 @@ export interface GameState {
   pawnSprintActive: { w: boolean; b: boolean };
   extraTurnPending: boolean;
   extraTurnNoCapture: boolean;
+  instantPromoteUses?: { w: number; b: number };
+  banishedPieces?: { piece: Piece; owner: Color; turnsLeft: number }[];
+  sanctifiedSquares?: { r: number; c: number; owner: Color }[];
+  lastUltimateAnim?: UltimateAnimEvent | null;
   capturedBy: {
     w: PieceType[];
     b: PieceType[];

@@ -8,14 +8,19 @@ export interface OnlinePlayerInfo {
   name: string;
 }
 
+export type RoomStatus = 'waiting' | 'ready' | 'countdown' | 'playing' | 'finished';
+
 export interface RoomData {
   code: string;
-  status: 'waiting' | 'playing' | 'finished';
+  status: RoomStatus;
   host: OnlinePlayerInfo;
   guest: OnlinePlayerInfo | null;
   minutes: number | null;
   clocks: { w: number | null; b: number | null };
   turnStartedAt: number | null;
+  countdownStartedAt?: number | null;
+  drawOfferBy?: Color | null;
+  rematchOfferBy?: Color | null;
   stateJson: string;
   updatedAt: number;
 }
@@ -25,9 +30,12 @@ export interface OnlineSession {
   myColor: Color;
   hostName: string;
   guestName: string | null;
-  status: 'waiting' | 'playing' | 'finished';
+  status: RoomStatus;
   minutes: number | null;
   turnStartedAt: number | null;
+  countdownStartedAt?: number | null;
+  drawOfferBy?: Color | null;
+  rematchOfferBy?: Color | null;
 }
 
 const CLIENT_ID_KEY = 'chess_buff_client_id';
@@ -188,8 +196,8 @@ export async function joinOnlineRoom(
   const now = Date.now();
   await update(roomRef, {
     guest: { id: clientId, name: cleanName },
-    status: 'playing',
-    turnStartedAt: now,
+    status: 'ready',
+    turnStartedAt: null,
     updatedAt: now,
   });
 
@@ -199,9 +207,9 @@ export async function joinOnlineRoom(
       myColor: 'b',
       hostName: room.host.name,
       guestName: cleanName,
-      status: 'playing',
+      status: 'ready',
       minutes: room.minutes,
-      turnStartedAt: now,
+      turnStartedAt: null,
     },
     gameState: parsedState,
     clocks: room.clocks,
@@ -235,13 +243,13 @@ export async function pushRoomState(
   code: string,
   nextState: GameState,
   clocks: { w: number | null; b: number | null },
-  statusOverride?: 'waiting' | 'playing' | 'finished'
+  statusOverride?: RoomStatus
 ): Promise<void> {
   const db = getRealtimeDb();
   if (!db) return;
 
   const now = Date.now();
-  const nextStatus =
+  const nextStatus: RoomStatus =
     statusOverride ?? (nextState.status === 'finished' ? 'finished' : 'playing');
 
   await update(ref(db, `rooms/${code}`), {
@@ -250,5 +258,17 @@ export async function pushRoomState(
     status: nextStatus,
     turnStartedAt: nextState.status === 'playing' ? now : null,
     updatedAt: now,
+  });
+}
+
+export async function updateRoomFields(
+  code: string,
+  fields: Partial<RoomData>
+): Promise<void> {
+  const db = getRealtimeDb();
+  if (!db) return;
+  await update(ref(db, `rooms/${code}`), {
+    ...fields,
+    updatedAt: Date.now(),
   });
 }

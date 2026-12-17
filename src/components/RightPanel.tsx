@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { OnlineSession } from '../firebase/onlineRoom';
 import {
   BUFF_CATALOG,
+  getEffectiveTierConditionGroups,
   getTierConditionGroups,
   TIER_LABELS,
 } from '../engine/buffs';
@@ -23,8 +24,12 @@ const PIECE_ICON_MAP: Record<CapturePieceKey, string> = {
   q: '♛',
 };
 
-function formatGroupsProgress(cfg: BuffTierConfig, gProg: number[] = []): string {
-  const groups = getTierConditionGroups(cfg);
+function formatGroupsProgress(
+  cfg: BuffTierConfig,
+  gProg: number[] = [],
+  kingCaptured = false
+): string {
+  const groups = getEffectiveTierConditionGroups(cfg, kingCaptured);
   if (groups.length === 0) return '—';
   return groups
     .map((g, idx) => {
@@ -48,8 +53,12 @@ function formatGroupsSummary(cfg: BuffTierConfig): string {
     .join(' + ');
 }
 
-function getGroupsPercent(cfg: BuffTierConfig, gProg: number[] = []): number {
-  const groups = getTierConditionGroups(cfg);
+function getGroupsPercent(
+  cfg: BuffTierConfig,
+  gProg: number[] = [],
+  kingCaptured = false
+): number {
+  const groups = getEffectiveTierConditionGroups(cfg, kingCaptured);
   let totalReq = 0;
   let totalDone = 0;
   groups.forEach((g, idx) => {
@@ -88,6 +97,7 @@ interface RightPanelProps {
   onlineSession?: OnlineSession | null;
   onOpenOnline: () => void;
   onLeaveOnline: () => void;
+  onStartOnlineMatch?: () => void;
 }
 
 const TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
@@ -110,10 +120,19 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onlineSession,
   onOpenOnline,
   onLeaveOnline,
+  onStartOnlineMatch,
 }) => {
   const [trayFlipped, setTrayFlipped] = useState(false); // false = Đen trên / Trắng dưới, true = Trắng trên / Đen dưới
   const [hoveredBuff, setHoveredBuff] = useState<BuffDef | null>(null);
+  const [infoBuff, setInfoBuff] = useState<BuffDef | null>(null);
+  const [resignConfirm, setResignConfirm] = useState(false);
   const movesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!resignConfirm) return;
+    const t = setTimeout(() => setResignConfirm(false), 3500);
+    return () => clearTimeout(t);
+  }, [resignConfirm]);
 
   useEffect(() => {
     if (viewIndex === null && movesEndRef.current) {
@@ -184,7 +203,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             const ownedCount = ownerBuffs.filter(
               (inst) => BUFF_CATALOG[inst.defId].tier === tier
             ).length;
-            const pct = cfg.enabled ? getGroupsPercent(cfg, gProg) : 0;
+            const pct = cfg.enabled
+              ? getGroupsPercent(cfg, gProg, game.kingCaptured[color])
+              : 0;
 
             return (
               <div
@@ -194,7 +215,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   cfg.enabled
                     ? `Đang có ${ownedCount}/${cfg.max} • Tiến độ: ${formatGroupsProgress(
                         cfg,
-                        gProg
+                        gProg,
+                        game.kingCaptured[color]
                       )}`
                     : 'Đã tắt'
                 }`}
@@ -211,7 +233,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   </span>
                 </div>
                 <div className="tier-prog-req">
-                  {cfg.enabled ? formatGroupsProgress(cfg, gProg) : 'Đã tắt'}
+                  {cfg.enabled
+                    ? formatGroupsProgress(cfg, gProg, game.kingCaptured[color])
+                    : 'Đã tắt'}
                 </div>
                 <div className="tier-prog-bar-bg">
                   <div
@@ -259,6 +283,31 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                       {isSprintArmed ? 'Đang bật' : isTargetingThis ? 'Hủy' : 'Dùng'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    title="Xem chi tiết cách dùng"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInfoBuff(def);
+                    }}
+                    style={{
+                      width: 17,
+                      height: 17,
+                      borderRadius: '50%',
+                      border: '1px solid #6b7280',
+                      background: 'rgba(255,255,255,0.08)',
+                      color: '#d1d5db',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    i
+                  </button>
                 </div>
               );
             })}
@@ -301,6 +350,10 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 🌐 Mã phòng: <strong style={{ letterSpacing: 1.5, color: '#fff' }}>{onlineSession.code}</strong>{' '}
                 • Bạn cầm <strong>{onlineSession.myColor === 'w' ? 'Trắng' : 'Đen'}</strong>
                 {onlineSession.status === 'waiting' && ' (Đang chờ bạn bè...)'}
+                {onlineSession.status === 'ready' &&
+                  (onlineSession.myColor === 'w'
+                    ? ' (Sẵn sàng — Bấm Bắt đầu!)'
+                    : ' (Chờ chủ phòng bấm Bắt đầu...)')}
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -349,6 +402,34 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   ? 'Chọn 1 quân Tốt của bạn'
                   : activeBuffTarget.def.id === 'pawn_sidestep' && activeBuffTarget.step === 2
                   ? 'Chọn ô trống bên trái/phải'
+                  : activeBuffTarget.def.id === 'pawn_diagonal_step' && activeBuffTarget.step === 1
+                  ? 'Chọn 1 quân Tốt của bạn'
+                  : activeBuffTarget.def.id === 'pawn_diagonal_step' && activeBuffTarget.step === 2
+                  ? 'Chọn ô trống chéo phía trước'
+                  : (activeBuffTarget.def.id === 'bishop_step' ||
+                      activeBuffTarget.def.id === 'rook_nudge') &&
+                    activeBuffTarget.step === 1
+                  ? 'Chọn quân cờ của bạn để bước 1 ô'
+                  : (activeBuffTarget.def.id === 'bishop_step' ||
+                      activeBuffTarget.def.id === 'rook_nudge') &&
+                    activeBuffTarget.step === 2
+                  ? 'Chọn ô trống được tô sáng để bước tới'
+                  : activeBuffTarget.def.id === 'queen_blink' && activeBuffTarget.step === 1
+                  ? 'Chọn quân Hậu của bạn'
+                  : activeBuffTarget.def.id === 'queen_blink' && activeBuffTarget.step === 2
+                  ? 'Chọn ô trống an toàn để dịch chuyển'
+                  : activeBuffTarget.def.id === 'knight_double_jump' && activeBuffTarget.step === 1
+                  ? 'Bước 1/3: Chọn quân Mã của bạn'
+                  : activeBuffTarget.def.id === 'knight_double_jump' && activeBuffTarget.step === 2
+                  ? 'Bước 2/3: Chọn nước nhảy thứ 1'
+                  : activeBuffTarget.def.id === 'knight_double_jump' && activeBuffTarget.step === 3
+                  ? 'Bước 3/3: Chọn nước nhảy thứ 2 (không ăn quân)'
+                  : activeBuffTarget.def.id === 'rook_castle_any'
+                  ? 'Chọn 1 quân Xe đồng minh để đổi chỗ với Vua'
+                  : activeBuffTarget.def.id === 'rook_rampage' && activeBuffTarget.step === 1
+                  ? 'Chọn quân Xe của bạn'
+                  : activeBuffTarget.def.id === 'rook_rampage' && activeBuffTarget.step === 2
+                  ? 'Chọn quân địch trên đường thẳng để tiêu diệt'
                   : activeBuffTarget.def.id === 'pawn_retreat' && activeBuffTarget.step === 1
                   ? 'Chọn quân Tốt thứ 1 để gắn Lùi Bước vĩnh viễn'
                   : activeBuffTarget.def.id === 'pawn_retreat' && activeBuffTarget.step === 2
@@ -358,13 +439,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   : activeBuffTarget.def.id === 'pawn_forward_capture' && activeBuffTarget.step === 2
                   ? 'Chọn quân địch ngay phía trước để ăn'
                   : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 1
-                  ? 'Bước 1/4: Chọn quân Tốt muốn phong thành Hậu'
+                  ? 'Bước 1: Chọn quân Tốt muốn phong thành Hậu'
                   : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 2
-                  ? 'Bước 2/4: Chọn 1 Mã hoặc Tượng để hy sinh'
-                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 3
-                  ? 'Bước 3/4: Chọn quân Tốt thứ 1 để hy sinh'
-                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step === 4
-                  ? 'Bước 4/4: Chọn quân Tốt thứ 2 để hy sinh'
+                  ? 'Bước 2: Chọn 1 Mã/Tượng hoặc 1 Xe để hy sinh'
+                  : activeBuffTarget.def.id === 'instant_promote' && activeBuffTarget.step >= 3
+                  ? `Bước ${activeBuffTarget.step}: Chọn quân Tốt tiếp theo để hy sinh`
                   : 'Chọn ô mục tiêu được tô sáng trên bàn cờ'}
               </span>
               <button
@@ -599,19 +678,50 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               </div>
             )}
             <div className="action-row">
+              {onlineSession?.status === 'ready' && onlineSession.myColor === 'w' && (
+                <button
+                  className="chess-btn-primary"
+                  style={{ flex: 2 }}
+                  onClick={onStartOnlineMatch}
+                >
+                  ▶️ Bắt đầu trận đấu
+                </button>
+              )}
               <button
                 className="chess-btn-secondary"
                 onClick={onDraw}
-                disabled={game.status !== 'playing' || onlineSession?.status === 'waiting'}
+                disabled={
+                  game.status !== 'playing' ||
+                  onlineSession?.status === 'waiting' ||
+                  onlineSession?.status === 'ready' ||
+                  onlineSession?.status === 'countdown'
+                }
               >
                 🤝 Cầu hòa
               </button>
               <button
                 className="chess-btn-secondary"
-                onClick={onResign}
-                disabled={game.status !== 'playing' || onlineSession?.status === 'waiting'}
+                onClick={() => {
+                  if (!resignConfirm) {
+                    setResignConfirm(true);
+                  } else {
+                    setResignConfirm(false);
+                    onResign();
+                  }
+                }}
+                style={
+                  resignConfirm
+                    ? { background: '#7a2727', borderColor: '#ff7b72', color: '#fff' }
+                    : undefined
+                }
+                disabled={
+                  game.status !== 'playing' ||
+                  onlineSession?.status === 'waiting' ||
+                  onlineSession?.status === 'ready' ||
+                  onlineSession?.status === 'countdown'
+                }
               >
-                🏳️ Đầu hàng
+                {resignConfirm ? '⚠️ Xác nhận đầu hàng?' : '🏳️ Đầu hàng'}
               </button>
             </div>
             <div className="action-row">
@@ -656,7 +766,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <strong>Luật Vua đặc biệt:</strong> Khi bị chiếu vẫn phải cứu Vua. Nhưng nếu bị <strong>chiếu hết</strong>, Vua không được đi và bạn được quyền đi quân khác.
             </li>
             <li>
-              <strong>Mất Vua:</strong> Nếu Vua bị ăn, Vua biến mất và bên bị ăn Vua sẽ <strong>mất toàn bộ Buff</strong> đang sở hữu (ăn Vua không nhận Buff).
+              <strong>Mất Vua:</strong> Nếu Vua bị ăn, Vua biến mất và bên bị ăn Vua sẽ <strong>mất toàn bộ Buff</strong> đang sở hữu, <strong>tất cả điều kiện nhận Buff tăng thêm 1 Tốt</strong>, và chỉ được đi thêm tối đa <strong>15 nước</strong> (tới nước thứ 16 tự động thua). (Ăn Vua không nhận Buff).
             </li>
             <li>
               <strong>Luật hòa:</strong> Bỏ luật hòa thiếu quân và stalemate. Chỉ hòa khi thỏa thuận, lặp thế cờ 3 lần hoặc luật 50 nước.
@@ -706,6 +816,83 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+      {infoBuff && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.65)',
+            zIndex: 120,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => setInfoBuff(null)}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 420,
+              background: '#1e1c1a',
+              border: '1.5px solid #4b5563',
+              borderRadius: 12,
+              padding: '16px 18px',
+              color: '#f3f4f6',
+              boxShadow: '0 16px 40px rgba(0,0,0,0.65)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>
+                {infoBuff.icon} {infoBuff.name}
+              </div>
+              <button
+                type="button"
+                onClick={() => setInfoBuff(null)}
+                style={{
+                  background: '#33302c',
+                  border: '1px solid #4b5563',
+                  color: '#e5e7eb',
+                  borderRadius: 6,
+                  padding: '2px 8px',
+                  cursor: 'pointer',
+                  fontWeight: 700,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: '#a8a29e', marginBottom: 10 }}>
+              Bậc: <strong>{TIER_LABELS[infoBuff.tier]}</strong> • Loại:{' '}
+              <strong>
+                {infoBuff.kind === 'active'
+                  ? infoBuff.costsTurn
+                    ? 'Chủ động (Tốn lượt)'
+                    : 'Chủ động (Không mất lượt)'
+                  : infoBuff.maxUses
+                  ? `Nội tại (${infoBuff.maxUses} lần)`
+                  : 'Nội tại (Vĩnh viễn)'}
+              </strong>
+            </div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 10 }}>{infoBuff.description}</div>
+            <div
+              style={{
+                background: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                borderRadius: 8,
+                padding: '8px 10px',
+                fontSize: 12.5,
+                lineHeight: 1.45,
+                color: '#fde68a',
+              }}
+            >
+              <strong>📌 Chi tiết & Lưu ý:</strong>{' '}
+              {infoBuff.detailNotes ?? infoBuff.description}
+            </div>
+          </div>
         </div>
       )}
     </aside>

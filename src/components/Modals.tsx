@@ -39,6 +39,7 @@ interface BuffDraftModalProps {
   onReroll: () => void;
   onReject: () => void;
   onChooseReplace: (replaceInstanceId: string | null) => void;
+  timeLeft?: number | null;
 }
 
 export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
@@ -51,6 +52,7 @@ export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
   onReroll,
   onReject,
   onChooseReplace,
+  timeLeft,
 }) => {
   const tierBuffs = existingBuffs.filter(
     (b) => BUFF_CATALOG[b.defId].tier === draft.tier
@@ -78,6 +80,22 @@ export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
                   ✨ BUFF {TIER_LABELS[draft.tier].toUpperCase()} ({tierBuffs.length}/
                   {tierMax})
                 </div>
+                {timeLeft !== null && timeLeft !== undefined && (
+                  <span
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: timeLeft <= 3 ? '#ff7b72' : '#f5d487',
+                      background: '#2a241b',
+                      border: `1px solid ${timeLeft <= 3 ? '#ff7b72' : '#a67c2e'}`,
+                      borderRadius: 5,
+                      padding: '2px 8px',
+                      marginLeft: 8,
+                    }}
+                  >
+                    ⏱️ {timeLeft}s
+                  </span>
+                )}
                 <h3 style={{ margin: 0, fontSize: 18, color: '#fff' }}>
                   {draft.color === 'w' ? 'Trắng' : 'Đen'} — Chọn 1 trong 3 Buff
                 </h3>
@@ -312,12 +330,16 @@ interface GameOverModalProps {
   game: GameState;
   onNewGame: () => void;
   onClose: () => void;
+  isOnline?: boolean;
+  rematchPending?: boolean;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   game,
   onNewGame,
   onClose,
+  isOnline,
+  rematchPending,
 }) => {
   if (game.status !== 'finished' || !game.result) return null;
 
@@ -365,10 +387,19 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
         <div className="action-row">
           <button className="chess-btn-secondary" onClick={onClose}>
-            Xem bàn cờ
+            Xem lại ván cờ
           </button>
-          <button className="chess-btn-primary" style={{ flex: 1 }} onClick={onNewGame}>
-            Ván mới
+          <button
+            className="chess-btn-primary"
+            style={{ flex: 1 }}
+            disabled={isOnline && rematchPending}
+            onClick={onNewGame}
+          >
+            {isOnline
+              ? rematchPending
+                ? '⏳ Đang chờ đối thủ...'
+                : '🔄 Tái đấu'
+              : 'Ván mới'}
           </button>
         </div>
       </div>

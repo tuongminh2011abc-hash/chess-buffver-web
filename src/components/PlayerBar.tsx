@@ -11,7 +11,9 @@ interface PlayerBarProps {
   capturedPieces: PieceType[];
   materialAdvantage: number;
   kingCaptured: boolean;
+  kingLostMoves?: number;
   isCheckmateIgnoreKing: boolean;
+  statusBadge?: string | null;
 }
 
 const PIECE_VALUES: Record<PieceType, number> = {
@@ -45,7 +47,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   capturedPieces,
   materialAdvantage,
   kingCaptured,
+  kingLostMoves = 0,
   isCheckmateIgnoreKing,
+  statusBadge,
 }) => {
   const isLow = timeSeconds !== null && timeSeconds <= 20 && isActiveTurn;
   const enemyColor: Color = color === 'w' ? 'b' : 'w';
@@ -64,6 +68,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <span>{name}</span>
             <span className="player-rating">({rating})</span>
             <span title="Việt Nam" style={{ fontSize: 13 }}>🇻🇳</span>
+            {statusBadge && (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: '#f5d487',
+                  background: '#332b1e',
+                  border: '1px solid #a67c2e',
+                  borderRadius: 4,
+                  padding: '1px 6px',
+                  marginLeft: 4,
+                }}
+              >
+                {statusBadge}
+              </span>
+            )}
           </div>
           <div className="player-sub-row">
             <div className="captured-row">
@@ -77,7 +97,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               )}
             </div>
             {kingCaptured && (
-              <span className="king-status-badge king-lost">💀 Mất Vua (Mất Buff)</span>
+              <span className="king-status-badge king-lost">
+                💀 Mất Vua (Còn {Math.max(0, 15 - kingLostMoves)}/15 nước)
+              </span>
             )}
             {!kingCaptured && isCheckmateIgnoreKing && isActiveTurn && (
               <span className="king-status-badge checkmate-ignore">
