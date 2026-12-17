@@ -520,6 +520,11 @@ export function getThreeRandomBuffsForTier(
   excludeIds: BuffId[] = []
 ): BuffDef[] {
   const ownedIds = new Set(ownedBuffs.map((b) => b.defId));
+  const ownedUltimateCount = ownedBuffs.filter(
+    (b) => BUFF_CATALOG[b.defId]?.tier === 'ultimate'
+  ).length;
+  const maxChoices = tier === 'ultimate' ? (ownedUltimateCount === 0 ? 2 : 1) : 3;
+
   const eligible = Object.values(BUFF_CATALOG).filter(
     (b) => b.tier === tier && !ownedIds.has(b.id)
   );
@@ -528,11 +533,11 @@ export function getThreeRandomBuffsForTier(
 
   const chosen: BuffDef[] = [];
   for (const b of shuffle(notInPrevDraft)) {
-    if (chosen.length < 3) chosen.push(b);
+    if (chosen.length < maxChoices) chosen.push(b);
   }
-  if (chosen.length < 3) {
+  if (chosen.length < maxChoices) {
     for (const b of shuffle(eligible)) {
-      if (chosen.length < 3 && !chosen.some((c) => c.id === b.id)) {
+      if (chosen.length < maxChoices && !chosen.some((c) => c.id === b.id)) {
         chosen.push(b);
       }
     }
