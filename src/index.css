@@ -1298,11 +1298,28 @@ body,
   animation: vfxPromoteBurst 1.85s ease-out forwards;
 }
 
+.vfx-portal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vfx-portal-target {
+  position: absolute;
+  width: 0;
+  height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .vfx-meteor-fall {
   position: absolute;
-  width: 82px;
-  height: 82px;
-  filter: drop-shadow(0 0 20px #f97316) drop-shadow(0 0 38px #ef4444);
+  width: 122px;
+  height: 122px;
+  filter: drop-shadow(0 0 22px #f97316) drop-shadow(0 0 42px #ef4444);
   animation: vfxMeteorFall 1.75s cubic-bezier(0.25, 0.9, 0.35, 1) forwards;
   z-index: 6;
 }
@@ -1311,6 +1328,10 @@ body,
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+.vfx-meteor-smoke {
+  animation: vfxMeteorFlameFlicker 0.28s ease-in-out infinite;
 }
 
 .vfx-meteor-flame-outer {
@@ -1325,8 +1346,8 @@ body,
 
 .vfx-meteor-ghost {
   position: absolute;
-  width: 78px;
-  height: 78px;
+  width: 112px;
+  height: 112px;
   pointer-events: none;
 }
 

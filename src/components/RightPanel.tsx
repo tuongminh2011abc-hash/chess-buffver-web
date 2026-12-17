@@ -351,7 +351,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 • Bạn cầm <strong>{onlineSession.myColor === 'w' ? 'Trắng' : 'Đen'}</strong>
                 {onlineSession.status === 'waiting' && ' (Đang chờ bạn bè...)'}
                 {onlineSession.status === 'ready' &&
-                  (onlineSession.myColor === 'w'
+                  (onlineSession.isHost
                     ? ' (Sẵn sàng — Bấm Bắt đầu!)'
                     : ' (Chờ chủ phòng bấm Bắt đầu...)')}
               </div>
@@ -678,7 +678,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               </div>
             )}
             <div className="action-row">
-              {onlineSession?.status === 'ready' && onlineSession.myColor === 'w' && (
+              {onlineSession?.status === 'ready' && onlineSession.isHost && (
                 <button
                   className="chess-btn-primary"
                   style={{ flex: 2 }}

@@ -15,6 +15,7 @@ export interface RoomData {
   status: RoomStatus;
   host: OnlinePlayerInfo;
   guest: OnlinePlayerInfo | null;
+  hostColor?: Color;
   minutes: number | null;
   clocks: { w: number | null; b: number | null };
   turnStartedAt: number | null;
@@ -28,6 +29,8 @@ export interface RoomData {
 export interface OnlineSession {
   code: string;
   myColor: Color;
+  isHost: boolean;
+  hostColor: Color;
   hostName: string;
   guestName: string | null;
   status: RoomStatus;
@@ -95,12 +98,14 @@ export async function createOnlineRoom(
   const sec = minutes === null ? null : minutes * 60;
   const clocks = { w: sec, b: sec };
   const now = Date.now();
+  const hostColor: Color = Math.random() < 0.5 ? 'w' : 'b';
 
   const room: RoomData = {
     code,
     status: 'waiting',
     host: { id: clientId, name: cleanName },
     guest: null,
+    hostColor,
     minutes,
     clocks,
     turnStartedAt: null,
@@ -113,7 +118,9 @@ export async function createOnlineRoom(
   return {
     session: {
       code,
-      myColor: 'w',
+      myColor: hostColor,
+      isHost: true,
+      hostColor,
       hostName: cleanName,
       guestName: null,
       status: 'waiting',
@@ -155,13 +162,17 @@ export async function joinOnlineRoom(
 
   const room = snap.val() as RoomData;
   const parsedState = JSON.parse(room.stateJson) as GameState;
+  const hostColor: Color = room.hostColor ?? 'w';
+  const guestColor: Color = hostColor === 'w' ? 'b' : 'w';
 
   // Reconnect if same clientId
   if (room.host.id === clientId) {
     return {
       session: {
         code,
-        myColor: 'w',
+        myColor: hostColor,
+        isHost: true,
+        hostColor,
         hostName: room.host.name,
         guestName: room.guest?.name ?? null,
         status: room.status,
@@ -177,7 +188,9 @@ export async function joinOnlineRoom(
     return {
       session: {
         code,
-        myColor: 'b',
+        myColor: guestColor,
+        isHost: false,
+        hostColor,
         hostName: room.host.name,
         guestName: room.guest.name,
         status: room.status,
@@ -204,7 +217,9 @@ export async function joinOnlineRoom(
   return {
     session: {
       code,
-      myColor: 'b',
+      myColor: guestColor,
+      isHost: false,
+      hostColor,
       hostName: room.host.name,
       guestName: cleanName,
       status: 'ready',

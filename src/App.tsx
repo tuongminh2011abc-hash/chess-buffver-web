@@ -16,7 +16,7 @@ import { PlayerBar, computeMaterialDiff } from './components/PlayerBar';
 import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
 import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
-import type { UltimateAnimEvent } from './engine/types';
+import type { Color, UltimateAnimEvent } from './engine/types';
 import {
   activateFreeBuff,
   createInitialState,
@@ -152,8 +152,19 @@ export function App() {
               triggerToast('🚫 Đối thủ đã từ chối tái đấu.');
             }
           }
+          const nextHostColor: Color = room.hostColor ?? prev.hostColor;
+          const nextMyColor: Color = prev.isHost
+            ? nextHostColor
+            : nextHostColor === 'w'
+              ? 'b'
+              : 'w';
+          if (nextMyColor !== prev.myColor) {
+            setFlipped(nextMyColor === 'b');
+          }
           return {
             ...prev,
+            myColor: nextMyColor,
+            hostColor: nextHostColor,
             hostName: room.host.name,
             guestName: room.guest?.name ?? null,
             status: room.status,
@@ -209,7 +220,7 @@ export function App() {
         setCountdownNum(rem);
       } else {
         setCountdownNum(null);
-        if (onlineSession.myColor === 'w') {
+        if (onlineSession.isHost) {
           void updateRoomFields(onlineSession.code, {
             status: 'playing',
             turnStartedAt: Date.now(),
@@ -221,7 +232,7 @@ export function App() {
     updateCountdown();
     const id = setInterval(updateCountdown, 150);
     return () => clearInterval(id);
-  }, [onlineSession?.status, onlineSession?.countdownStartedAt, onlineSession?.myColor, onlineSession?.code]);
+  }, [onlineSession?.status, onlineSession?.countdownStartedAt, onlineSession?.isHost, onlineSession?.code]);
 
   // 10-second Buff Draft timer in Online Mode
   useEffect(() => {
@@ -1225,7 +1236,7 @@ export function App() {
   };
 
   const handleStartOnlineMatch = () => {
-    if (!onlineSession || onlineSession.myColor !== 'w') return;
+    if (!onlineSession || !onlineSession.isHost) return;
     void updateRoomFields(onlineSession.code, {
       status: 'countdown',
       countdownStartedAt: Date.now(),
@@ -1261,9 +1272,16 @@ export function App() {
       const freshState = createInitialState(game.settings);
       const sec = onlineSession.minutes === null ? null : onlineSession.minutes * 60;
       const freshClocks = { w: sec, b: sec };
+      const nextHostColor: Color = Math.random() < 0.5 ? 'w' : 'b';
+      const nextMyColor: Color = onlineSession.isHost
+        ? nextHostColor
+        : nextHostColor === 'w'
+          ? 'b'
+          : 'w';
       lastSyncedJsonRef.current = JSON.stringify(freshState);
       setGame(freshState);
       setClocks(freshClocks);
+      setFlipped(nextMyColor === 'b');
       setSelectedSquare(null);
       setActiveBuffTarget(null);
       setViewIndex(null);
@@ -1271,6 +1289,7 @@ export function App() {
       void updateRoomFields(onlineSession.code, {
         stateJson: JSON.stringify(freshState),
         clocks: freshClocks,
+        hostColor: nextHostColor,
         status: 'countdown',
         countdownStartedAt: Date.now(),
         drawOfferBy: null,
@@ -1299,9 +1318,9 @@ export function App() {
 
   const renderPlayerBar = (color: 'w' | 'b') => {
     const playerName = onlineSession
-      ? color === 'w'
-        ? `${onlineSession.hostName} (Trắng)`
-        : `${onlineSession.guestName ?? 'Đang chờ...'} (Đen)`
+      ? onlineSession.hostColor === color
+        ? `${onlineSession.hostName} (${color === 'w' ? 'Trắng' : 'Đen'})`
+        : `${onlineSession.guestName ?? 'Đang chờ...'} (${color === 'w' ? 'Trắng' : 'Đen'})`
       : color === 'w'
       ? 'Người chơi 1 (Trắng)'
       : 'Người chơi 2 (Đen)';
