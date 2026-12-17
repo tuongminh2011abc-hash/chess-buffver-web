@@ -1467,16 +1467,6 @@ body,
   display: none !important;
 }
 
-.simplified-side-docks {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-self: stretch;
-  padding: 28px 0 4px 0;
-  gap: 12px;
-  min-width: 52px;
-}
-
 .simplified-skill-dock {
   display: flex;
   flex-direction: column;
@@ -1484,11 +1474,23 @@ body,
   align-items: center;
   gap: 8px;
   padding: 4px;
-  max-height: 46%;
+  min-width: 52px;
+  align-self: stretch;
 }
 
-.simplified-skill-dock.bottom-side {
+.simplified-skill-dock.left-top {
+  justify-content: flex-start;
+  padding-top: 76px;
+}
+
+.simplified-skill-dock.right-bottom {
   justify-content: flex-end;
+  padding-bottom: 52px;
+}
+
+.skill-square-tile.targeting {
+  border-color: #facc15;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.55);
 }
 
 .skill-square-tile {
@@ -1558,6 +1560,21 @@ body,
 
 .skill-square-tile:hover .skill-square-tooltip {
   opacity: 1;
+}
+
+.simplified-skill-dock.left-top .skill-square-tooltip {
+  left: calc(100% + 10px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.simplified-skill-dock.right-bottom .skill-square-tooltip {
+  right: calc(100% + 10px);
+  left: auto;
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 

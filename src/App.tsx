@@ -1359,6 +1359,81 @@ export function App() {
 
       <main className="main-workspace">
         <div className={`board-section${simplifiedMode ? ' simplified' : ''}`}>
+          {simplifiedMode && (() => {
+            const isTurn = game.turn === topColor && game.status === 'playing';
+            return (
+              <div className={`simplified-skill-dock left-top${isTurn ? ' is-turn' : ''}`}>
+                {game.buffs[topColor].map((b) => {
+                  const def = BUFF_CATALOG[b.defId];
+                  const isActive = def.kind === 'active';
+                  const isSprintArmed = def.id === 'pawn_sprint' && game.pawnSprintActive[topColor];
+                  const isTargetingThis = activeBuffTarget?.instanceId === b.instanceId;
+                  const canUse =
+                    isActive &&
+                    isTurn &&
+                    !isSprintArmed &&
+                    viewIndex === null &&
+                    !game.pendingBuffDraft &&
+                    !game.pendingPromotion &&
+                    !activeUltimateAnim &&
+                    (!onlineSession || onlineSession.myColor === topColor);
+                  const isLit = isActive && isTurn && !isSprintArmed;
+                  const hasCharges = !isActive && b.usesLeft !== undefined;
+                  const maxUses = Math.max(1, def.maxUses ?? b.usesLeft ?? 1);
+                  const ratio = hasCharges ? Math.max(0, Math.min(1, (b.usesLeft ?? 0) / maxUses)) : 0;
+                  const circumference = 2 * Math.PI * 22;
+                  return (
+                    <div
+                      key={b.instanceId}
+                      className={`skill-square-tile${isActive ? ' active-skill' : ''}${isTargetingThis ? ' targeting' : ''}`}
+                      onClick={() => {
+                        if (!canUse) return;
+                        if (isTargetingThis) setActiveBuffTarget(null);
+                        else handleTriggerActiveBuff(b, def);
+                      }}
+                      style={{
+                        opacity: isActive && !isLit ? 0.45 : 1,
+                        cursor: canUse ? 'pointer' : 'default',
+                      }}
+                    >
+                      {isLit && <div className="vfx-skill-active-ring" />}
+                      {hasCharges && (
+                        <svg viewBox="0 0 52 52" className="skill-charge-ring-svg">
+                          <circle
+                            cx="26"
+                            cy="26"
+                            r="22"
+                            fill="none"
+                            stroke="rgba(255,255,255,0.18)"
+                            strokeWidth="3"
+                          />
+                          <circle
+                            cx="26"
+                            cy="26"
+                            r="22"
+                            fill="none"
+                            stroke="#ffffff"
+                            strokeWidth="3"
+                            strokeDasharray={circumference}
+                            strokeDashoffset={circumference * (1 - ratio)}
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      )}
+                      <span>{def.icon}</span>
+                      <div className="skill-square-tooltip">
+                        <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                          {def.icon} {def.name}
+                          {hasCharges ? ` (${b.usesLeft}/${maxUses})` : ''}
+                        </div>
+                        <div style={{ color: '#cbd5e1' }}>{def.description}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
           <div className="board-column" style={{ position: 'relative' }}>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
               <button
@@ -1437,78 +1512,77 @@ export function App() {
           </div>
 
           {simplifiedMode && (() => {
-            const renderSideDock = (dockColor: 'w' | 'b', interactive: boolean, posClass: string) => {
-              const isTurn = game.turn === dockColor && game.status === 'playing';
-              return (
-                <div className={`simplified-skill-dock ${posClass}${isTurn ? ' is-turn' : ''}`}>
-                  {game.buffs[dockColor].map((b) => {
-                    const def = BUFF_CATALOG[b.defId];
-                    const isActive = def.kind === 'active';
-                    const canUse =
-                      interactive &&
-                      isActive &&
-                      isTurn &&
-                      !activeUltimateAnim &&
-                      (!onlineSession || onlineSession.myColor === dockColor);
-                    const isLit = isActive && isTurn;
-                    const hasCharges = !isActive && b.usesLeft !== undefined;
-                    const maxUses = Math.max(1, def.maxUses ?? b.usesLeft ?? 1);
-                    const ratio = hasCharges ? Math.max(0, Math.min(1, (b.usesLeft ?? 0) / maxUses)) : 0;
-                    const circumference = 2 * Math.PI * 22;
-                    return (
-                      <div
-                        key={b.instanceId}
-                        className={`skill-square-tile${isActive ? ' active-skill' : ''}`}
-                        onClick={() => {
-                          if (canUse) handleTriggerActiveBuff(b, def);
-                        }}
-                        style={{
-                          opacity: isActive && !isLit ? 0.45 : 1,
-                          cursor: canUse ? 'pointer' : 'default',
-                        }}
-                      >
-                        {isLit && <div className="vfx-skill-active-ring" />}
-                        {hasCharges && (
-                          <svg viewBox="0 0 52 52" className="skill-charge-ring-svg">
-                            <circle
-                              cx="26"
-                              cy="26"
-                              r="22"
-                              fill="none"
-                              stroke="rgba(255,255,255,0.18)"
-                              strokeWidth="3"
-                            />
-                            <circle
-                              cx="26"
-                              cy="26"
-                              r="22"
-                              fill="none"
-                              stroke="#ffffff"
-                              strokeWidth="3"
-                              strokeDasharray={circumference}
-                              strokeDashoffset={circumference * (1 - ratio)}
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                        )}
-                        <span>{def.icon}</span>
-                        <div className="skill-square-tooltip">
-                          <div style={{ fontWeight: 700, marginBottom: 2 }}>
-                            {def.icon} {def.name}
-                            {hasCharges ? ` (${b.usesLeft}/${maxUses})` : ''}
-                          </div>
-                          <div style={{ color: '#cbd5e1' }}>{def.description}</div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            };
+            const isTurn = game.turn === bottomColor && game.status === 'playing';
             return (
-              <div className="simplified-side-docks">
-                {renderSideDock(topColor, false, 'top-side')}
-                {renderSideDock(bottomColor, true, 'bottom-side')}
+              <div className={`simplified-skill-dock right-bottom${isTurn ? ' is-turn' : ''}`}>
+                {game.buffs[bottomColor].map((b) => {
+                  const def = BUFF_CATALOG[b.defId];
+                  const isActive = def.kind === 'active';
+                  const isSprintArmed = def.id === 'pawn_sprint' && game.pawnSprintActive[bottomColor];
+                  const isTargetingThis = activeBuffTarget?.instanceId === b.instanceId;
+                  const canUse =
+                    isActive &&
+                    isTurn &&
+                    !isSprintArmed &&
+                    viewIndex === null &&
+                    !game.pendingBuffDraft &&
+                    !game.pendingPromotion &&
+                    !activeUltimateAnim &&
+                    (!onlineSession || onlineSession.myColor === bottomColor);
+                  const isLit = isActive && isTurn && !isSprintArmed;
+                  const hasCharges = !isActive && b.usesLeft !== undefined;
+                  const maxUses = Math.max(1, def.maxUses ?? b.usesLeft ?? 1);
+                  const ratio = hasCharges ? Math.max(0, Math.min(1, (b.usesLeft ?? 0) / maxUses)) : 0;
+                  const circumference = 2 * Math.PI * 22;
+                  return (
+                    <div
+                      key={b.instanceId}
+                      className={`skill-square-tile${isActive ? ' active-skill' : ''}${isTargetingThis ? ' targeting' : ''}`}
+                      onClick={() => {
+                        if (!canUse) return;
+                        if (isTargetingThis) setActiveBuffTarget(null);
+                        else handleTriggerActiveBuff(b, def);
+                      }}
+                      style={{
+                        opacity: isActive && !isLit ? 0.45 : 1,
+                        cursor: canUse ? 'pointer' : 'default',
+                      }}
+                    >
+                      {isLit && <div className="vfx-skill-active-ring" />}
+                      {hasCharges && (
+                        <svg viewBox="0 0 52 52" className="skill-charge-ring-svg">
+                          <circle
+                            cx="26"
+                            cy="26"
+                            r="22"
+                            fill="none"
+                            stroke="rgba(255,255,255,0.18)"
+                            strokeWidth="3"
+                          />
+                          <circle
+                            cx="26"
+                            cy="26"
+                            r="22"
+                            fill="none"
+                            stroke="#ffffff"
+                            strokeWidth="3"
+                            strokeDasharray={circumference}
+                            strokeDashoffset={circumference * (1 - ratio)}
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      )}
+                      <span>{def.icon}</span>
+                      <div className="skill-square-tooltip">
+                        <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                          {def.icon} {def.name}
+                          {hasCharges ? ` (${b.usesLeft}/${maxUses})` : ''}
+                        </div>
+                        <div style={{ color: '#cbd5e1' }}>{def.description}</div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             );
           })()}
