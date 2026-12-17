@@ -639,14 +639,17 @@ function buildSan(move: Move, inCheckAfter: boolean): string {
   return `${prefix}${captureChar}${toSq}${promo}${checkSuffix}`;
 }
 
-function tryQueenImmortalEscape(board: Board, color: Color): Pos | null {
+function tryQueenImmortalEscape(board: Board, color: Color, state: GameState): Pos | null {
+  const enemy = opposite(color);
   const backRow = color === 'w' ? 7 : 0;
   for (let c = 0; c < 8; c++) {
-    if (!board[backRow][c]) return { r: backRow, c };
+    const pos = { r: backRow, c };
+    if (!board[backRow][c] && !isSquareAttacked(board, pos, enemy, state)) return pos;
   }
   const secondRow = color === 'w' ? 6 : 1;
   for (let c = 0; c < 8; c++) {
-    if (!board[secondRow][c]) return { r: secondRow, c };
+    const pos = { r: secondRow, c };
+    if (!board[secondRow][c] && !isSquareAttacked(board, pos, enemy, state)) return pos;
   }
   return null;
 }
@@ -752,7 +755,7 @@ export function executeMove(
   ) {
     // Apply move first without queen, then see if queen can teleport
     const tempBoard = applyMoveOnBoard(nextBoard, finalMove);
-    const escapePos = tryQueenImmortalEscape(tempBoard, defender);
+    const escapePos = tryQueenImmortalEscape(tempBoard, defender, state);
     if (escapePos) {
       tempBoard[escapePos.r][escapePos.c] = { ...capturedPiece };
       nextBoard = tempBoard;

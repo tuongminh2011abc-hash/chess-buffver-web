@@ -1408,71 +1408,82 @@ export function App() {
 
             {renderPlayerBar(bottomColor)}
 
-            {simplifiedMode && (
-              <div className="simplified-skill-dock">
-                {game.buffs[bottomColor].length === 0 ? (
-                  <span style={{ fontSize: 12, color: '#a8a29e' }}>Chưa có kỹ năng nào</span>
-                ) : (
-                  game.buffs[bottomColor].map((b) => {
-                    const def = BUFF_CATALOG[b.defId];
-                    const isActive = def.kind === 'active';
-                    const canUse =
-                      isActive &&
-                      game.turn === bottomColor &&
-                      game.status === 'playing' &&
-                      !activeUltimateAnim &&
-                      (!onlineSession || onlineSession.myColor === bottomColor);
-                    const hasCharges = !isActive && b.usesLeft !== undefined;
-                    const maxUses = Math.max(1, def.maxUses ?? b.usesLeft ?? 1);
-                    const ratio = hasCharges ? Math.max(0, Math.min(1, (b.usesLeft ?? 0) / maxUses)) : 0;
-                    const circumference = 2 * Math.PI * 22;
-                    return (
-                      <div
-                        key={b.instanceId}
-                        className={`skill-square-tile${isActive ? ' active-skill' : ''}`}
-                        onClick={() => {
-                          if (canUse) handleTriggerActiveBuff(b, def);
-                        }}
-                        style={{ opacity: isActive && !canUse ? 0.55 : 1 }}
-                      >
-                        {isActive && canUse && <div className="vfx-skill-active-ring" />}
-                        {hasCharges && (
-                          <svg viewBox="0 0 52 52" className="skill-charge-ring-svg">
-                            <circle
-                              cx="26"
-                              cy="26"
-                              r="22"
-                              fill="none"
-                              stroke="rgba(255,255,255,0.18)"
-                              strokeWidth="3"
-                            />
-                            <circle
-                              cx="26"
-                              cy="26"
-                              r="22"
-                              fill="none"
-                              stroke="#ffffff"
-                              strokeWidth="3"
-                              strokeDasharray={circumference}
-                              strokeDashoffset={circumference * (1 - ratio)}
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                        )}
-                        <span>{def.icon}</span>
-                        <div className="skill-square-tooltip">
-                          <div style={{ fontWeight: 700, marginBottom: 2 }}>
-                            {def.icon} {def.name}
-                            {hasCharges ? ` (${b.usesLeft}/${maxUses})` : ''}
+            {simplifiedMode && (() => {
+              const renderSkillDock = (dockColor: 'w' | 'b', interactive: boolean) => (
+                <div className="simplified-skill-dock">
+                  {game.buffs[dockColor].length === 0 ? (
+                    <span style={{ fontSize: 12, color: '#a8a29e' }}>
+                      {dockColor === bottomColor ? 'Chưa có kỹ năng nào' : 'Đối thủ chưa có kỹ năng'}
+                    </span>
+                  ) : (
+                    game.buffs[dockColor].map((b) => {
+                      const def = BUFF_CATALOG[b.defId];
+                      const isActive = def.kind === 'active';
+                      const canUse =
+                        interactive &&
+                        isActive &&
+                        game.turn === dockColor &&
+                        game.status === 'playing' &&
+                        !activeUltimateAnim &&
+                        (!onlineSession || onlineSession.myColor === dockColor);
+                      const hasCharges = !isActive && b.usesLeft !== undefined;
+                      const maxUses = Math.max(1, def.maxUses ?? b.usesLeft ?? 1);
+                      const ratio = hasCharges ? Math.max(0, Math.min(1, (b.usesLeft ?? 0) / maxUses)) : 0;
+                      const circumference = 2 * Math.PI * 22;
+                      return (
+                        <div
+                          key={b.instanceId}
+                          className={`skill-square-tile${isActive ? ' active-skill' : ''}`}
+                          onClick={() => {
+                            if (canUse) handleTriggerActiveBuff(b, def);
+                          }}
+                          style={{ opacity: isActive && !canUse ? 0.55 : 1 }}
+                        >
+                          {isActive && canUse && <div className="vfx-skill-active-ring" />}
+                          {hasCharges && (
+                            <svg viewBox="0 0 52 52" className="skill-charge-ring-svg">
+                              <circle
+                                cx="26"
+                                cy="26"
+                                r="22"
+                                fill="none"
+                                stroke="rgba(255,255,255,0.18)"
+                                strokeWidth="3"
+                              />
+                              <circle
+                                cx="26"
+                                cy="26"
+                                r="22"
+                                fill="none"
+                                stroke="#ffffff"
+                                strokeWidth="3"
+                                strokeDasharray={circumference}
+                                strokeDashoffset={circumference * (1 - ratio)}
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          )}
+                          <span>{def.icon}</span>
+                          <div className="skill-square-tooltip">
+                            <div style={{ fontWeight: 700, marginBottom: 2 }}>
+                              {def.icon} {def.name}
+                              {hasCharges ? ` (${b.usesLeft}/${maxUses})` : ''}
+                            </div>
+                            <div style={{ color: '#cbd5e1' }}>{def.description}</div>
                           </div>
-                          <div style={{ color: '#cbd5e1' }}>{def.description}</div>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
+                      );
+                    })
+                  )}
+                </div>
+              );
+              return (
+                <>
+                  {renderSkillDock(opposite(bottomColor), false)}
+                  {renderSkillDock(bottomColor, true)}
+                </>
+              );
+            })()}
 
             {countdownNum !== null && (
               <div

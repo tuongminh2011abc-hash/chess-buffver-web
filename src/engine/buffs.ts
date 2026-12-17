@@ -286,7 +286,7 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     kind: 'passive',
     maxUses: 1,
     shortDesc: 'Hậu thoát chết 1 lần khi bị ăn',
-    description: 'Nội tại (1 lần): Khi Hậu bị ăn, Hậu tự dịch chuyển về ô trống gần Vua/hàng đầu và tiêu hao buff này.',
+    description: 'Nội tại (1 lần): Khi Hậu bị ăn, Hậu tự dịch chuyển về ô trống an toàn (không bị đối phương kiểm soát) ở 2 hàng đầu và tiêu hao buff này.',
     icon: '🛡️',
   },
   queen_frenzy: {
