@@ -13,7 +13,8 @@
     "@firebase/app": "^0.16.8",
     "@firebase/database": "^1.1.8",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "stockfish.js": "^10.0.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

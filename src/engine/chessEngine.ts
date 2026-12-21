@@ -898,13 +898,27 @@ export function executeMove(
     },
   };
   const draftsQueue: NonNullable<GameState['pendingBuffQueue']> = [];
+  let nextSanctifiedSquares = state.sanctifiedSquares ? [...state.sanctifiedSquares] : undefined;
 
   if (capturedPiece) {
     nextCapturedBy[attacker].push(capturedPiece.type);
 
     if (capturedPiece.type === 'k') {
       kingLost = defender;
-      nextBuffs[defender] = []; // Lose ALL buffs when King is captured!
+      // Lose ALL buffs & lingering buff effects when King is captured!
+      nextBuffs[defender] = [];
+      nextPawnSprintActive[defender] = false;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = nextBoard[r][c];
+          if (p && p.color === defender && p.canRetreat) {
+            nextBoard[r][c] = { ...p, canRetreat: false };
+          }
+        }
+      }
+      if (nextSanctifiedSquares) {
+        nextSanctifiedSquares = nextSanctifiedSquares.filter((sq) => sq.owner !== defender);
+      }
     } else if (countPieces(nextBoard, defender) > 0) {
       const capKey = capturedPiece.type as CapturePieceKey;
       const tiers: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
@@ -1077,6 +1091,7 @@ export function executeMove(
     extraTurnPending: false,
     extraTurnNoCapture: nextExtraTurnNoCapture,
     banishedPieces: nextBanished,
+    sanctifiedSquares: nextSanctifiedSquares,
     lastUltimateAnim: queenEscaped && queenEscapePos
       ? {
           id: `${Date.now()}_immortal_${Math.random().toString(36).slice(2, 6)}`,

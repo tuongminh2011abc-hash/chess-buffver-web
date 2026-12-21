@@ -16,6 +16,12 @@ import { PlayerBar, computeMaterialDiff } from './components/PlayerBar';
 import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
 import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
+import {
+  chooseBotBuffDraftAction,
+  computeBotTurn,
+  type BotConfig,
+  type BotDifficulty,
+} from './engine/botAI';
 import type { Color, UltimateAnimEvent } from './engine/types';
 import type { SandboxTool } from './components/SandboxPanel';
 import {
@@ -93,6 +99,12 @@ export function App() {
   const [activeUltimateAnim, setActiveUltimateAnim] = useState<UltimateAnimEvent | null>(null);
   const [simplifiedMode, setSimplifiedMode] = useState(false);
   const lastSeenAnimIdRef = useRef<string | null>(null);
+  const [botConfig, setBotConfig] = useState<BotConfig>({
+    enabled: false,
+    color: 'b',
+    difficulty: 'medium',
+  });
+  const [botThinking, setBotThinking] = useState(false);
 
   useEffect(() => {
     const anim = game.lastUltimateAnim;
@@ -361,6 +373,85 @@ export function App() {
       }
     }
   };
+
+  // Bot automatically handles its own Buff Draft
+  useEffect(() => {
+    if (
+      !botConfig.enabled ||
+      onlineSession ||
+      sandboxMode ||
+      game.status !== 'playing' ||
+      !game.pendingBuffDraft ||
+      game.pendingBuffDraft.color !== botConfig.color
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setGame((prev) => {
+        if (!prev.pendingBuffDraft || prev.pendingBuffDraft.color !== botConfig.color) {
+          return prev;
+        }
+        const next = chooseBotBuffDraftAction(prev, botConfig.difficulty);
+        if (next !== prev && !next.pendingBuffDraft && prev.pendingBuffDraft) {
+          sound.buff();
+        }
+        return next;
+      });
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [botConfig, onlineSession, sandboxMode, game.status, game.pendingBuffDraft]);
+
+  // Bot automatically plays its turn (Hybrid: lightweight Skill AI + Stockfish WASM + fallback)
+  useEffect(() => {
+    if (
+      !botConfig.enabled ||
+      onlineSession ||
+      sandboxMode ||
+      activeUltimateAnim ||
+      game.status !== 'playing' ||
+      game.pendingBuffDraft ||
+      game.pendingPromotion ||
+      game.turn !== botConfig.color
+    ) {
+      setBotThinking(false);
+      return;
+    }
+
+    let cancelled = false;
+    setBotThinking(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const action = await computeBotTurn(game, botConfig.difficulty);
+        if (cancelled) return;
+        if (action.kind === 'buff') {
+          sound.buff();
+          setGame(action.nextState);
+          triggerToast(`🤖 Bot dùng skill: ${action.label}`);
+        } else if (action.kind === 'move') {
+          const next = executeMove(game, action.move, action.promotion);
+          setGame(next);
+          if (next.history.length > game.history.length) {
+            if (action.move.captured) sound.capture();
+            else sound.move();
+          }
+        }
+      } finally {
+        if (!cancelled) setBotThinking(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    botConfig,
+    onlineSession,
+    sandboxMode,
+    activeUltimateAnim,
+    game,
+  ]);
 
   // Compute valid target squares when an active buff is in targeting mode
   const buffTargetSquares = useMemo<Pos[]>(() => {
@@ -715,6 +806,10 @@ export function App() {
         return;
       }
     }
+    if (botConfig.enabled && !sandboxMode && game.turn === botConfig.color) {
+      triggerToast('🤖 Đang tới lượt Bot!');
+      return;
+    }
 
     // 1. Handle Active Buff Targeting Mode
     if (activeBuffTarget) {
@@ -943,6 +1038,10 @@ export function App() {
         triggerToast('⏳ Chưa tới lượt của bạn!');
         return;
       }
+    }
+    if (botConfig.enabled && !sandboxMode && game.turn === botConfig.color) {
+      triggerToast('🤖 Đang tới lượt Bot!');
+      return;
     }
     setSelectedSquare(null);
 
@@ -1451,12 +1550,15 @@ export function App() {
       ? onlineSession.hostColor === color
         ? `${onlineSession.hostName} (${color === 'w' ? 'Trắng' : 'Đen'})`
         : `${onlineSession.guestName ?? 'Đang chờ...'} (${color === 'w' ? 'Trắng' : 'Đen'})`
+      : !onlineSession && !sandboxMode && botConfig.enabled && color === botConfig.color
+      ? `🤖 Bot (${botConfig.difficulty === 'easy' ? 'Dễ' : botConfig.difficulty === 'medium' ? 'Vừa' : 'Khó'}) (${color === 'w' ? 'Trắng' : 'Đen'})`
       : color === 'w'
       ? 'Người chơi 1 (Trắng)'
       : 'Người chơi 2 (Đen)';
 
     const isChoosingBuff =
-      !!onlineSession && game.pendingBuffDraft?.color === color;
+      (!!onlineSession && game.pendingBuffDraft?.color === color) ||
+      (botConfig.enabled && !onlineSession && !sandboxMode && game.pendingBuffDraft?.color === color);
 
     return (
       <PlayerBar
@@ -1489,6 +1591,74 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {/* Mobile Top Header Bar (Chess.com mobile style) */}
+      <header className="mobile-topbar">
+        <div
+          className="mobile-topbar-brand"
+          onClick={() => {
+            setActiveTab('play');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        >
+          <svg width="22" height="22" viewBox="0 0 36 36">
+            <path
+              d="M18 4c-3.1 0-5.6 2.5-5.6 5.6 0 1.9.9 3.6 2.4 4.6-2.4 1.4-4 4-4 7 0 2.1.8 4 2.1 5.4-3.7 1.3-6.4 4.8-6.9 9.4h24c-.5-4.6-3.2-8.1-6.9-9.4 1.3-1.4 2.1-3.3 2.1-5.4 0-3-1.6-5.6-4-7 1.5-1 2.4-2.7 2.4-4.6C23.6 6.5 21.1 4 18 4z"
+              fill="#81b64c"
+            />
+          </svg>
+          <span>ChessBuffer</span>
+        </div>
+        <div className="mobile-topbar-actions">
+          <button
+            className={`mobile-icon-btn${botConfig.enabled && !onlineSession && !sandboxMode ? ' active' : ''}`}
+            title="Đấu Bot"
+            onClick={() => {
+              if (onlineSession) return;
+              setBotConfig((prev) => {
+                const nextEnabled = !prev.enabled;
+                if (nextEnabled) {
+                  setSandboxMode(false);
+                  setFlipped(prev.color === 'w');
+                  triggerToast(
+                    `🤖 Đã bật đấu Bot (${prev.difficulty === 'easy' ? 'Dễ' : prev.difficulty === 'medium' ? 'Vừa' : 'Khó'})!`
+                  );
+                } else {
+                  triggerToast('Đã tắt chế độ đấu Bot.');
+                }
+                return { ...prev, enabled: nextEnabled };
+              });
+            }}
+          >
+            🤖
+          </button>
+          <button
+            className="mobile-icon-btn"
+            title="Cài đặt Buff"
+            onClick={() => setShowSettingsModal(true)}
+          >
+            ⚙️
+          </button>
+          <button
+            className="mobile-icon-btn"
+            title="Xoay bàn cờ"
+            onClick={() => setFlipped((f) => !f)}
+          >
+            ⇅
+          </button>
+          <button
+            className="mobile-icon-btn"
+            title={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
+            onClick={() => {
+              const next = !soundEnabled;
+              sound.enabled = next;
+              setSoundEnabled(next);
+            }}
+          >
+            {soundEnabled ? '🔊' : '🔇'}
+          </button>
+        </div>
+      </header>
+
       <Sidebar
         activeNav={activeNav}
         onSelectNav={(nav) => {
@@ -1814,11 +1984,36 @@ export function App() {
           onSandboxResetBoard={() => handleNewGame(selectedMinutes)}
           onSandboxGiveBuff={handleSandboxGiveBuff}
           onSandboxClearBuffs={handleSandboxClearBuffs}
+          botConfig={botConfig}
+          botThinking={botThinking}
+          onToggleBot={() => {
+            setBotConfig((prev) => {
+              const nextEnabled = !prev.enabled;
+              if (nextEnabled) {
+                setSandboxMode(false);
+                setFlipped(prev.color === 'w');
+                triggerToast(
+                  `🤖 Đã bật đấu Bot (${prev.difficulty === 'easy' ? 'Dễ' : prev.difficulty === 'medium' ? 'Vừa' : 'Khó'})!`
+                );
+              } else {
+                triggerToast('Đã tắt chế độ đấu Bot.');
+              }
+              return { ...prev, enabled: nextEnabled };
+            });
+          }}
+          onChangeBotDifficulty={(difficulty: BotDifficulty) => {
+            setBotConfig((prev) => ({ ...prev, difficulty }));
+          }}
+          onChangeBotColor={(color: Color) => {
+            setBotConfig((prev) => ({ ...prev, color }));
+            setFlipped(color === 'w');
+          }}
         />
       </main>
 
       {game.pendingBuffDraft &&
-        (!onlineSession || game.pendingBuffDraft.color === onlineSession.myColor) && (
+        (!onlineSession || game.pendingBuffDraft.color === onlineSession.myColor) &&
+        !(botConfig.enabled && !sandboxMode && game.pendingBuffDraft.color === botConfig.color) && (
         <BuffDraftModal
           draft={game.pendingBuffDraft}
           tierMax={game.settings.tierConfig[game.pendingBuffDraft.tier].max}
@@ -1873,6 +2068,7 @@ export function App() {
           onRoomCreated={(session, initialState, nextClocks) => {
             lastSyncedJsonRef.current = JSON.stringify(initialState);
             setOnlineSession(session);
+            setBotConfig((prev) => ({ ...prev, enabled: false }));
             setGame(initialState);
             setClocks(nextClocks);
             setSelectedMinutes(session.minutes);
@@ -1887,6 +2083,7 @@ export function App() {
           onRoomJoined={(session, gameState, nextClocks) => {
             lastSyncedJsonRef.current = JSON.stringify(gameState);
             setOnlineSession(session);
+            setBotConfig((prev) => ({ ...prev, enabled: false }));
             setGame(gameState);
             setClocks(nextClocks);
             setSelectedMinutes(session.minutes);
@@ -2015,26 +2212,87 @@ export function App() {
         )}
 
       {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 20,
-            left: 165,
-            background: '#211f1d',
-            color: '#fff',
-            border: '1px solid #81b64c',
-            borderRadius: 6,
-            padding: '10px 16px',
-            fontSize: 13,
-            fontWeight: 600,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.55)',
-            zIndex: 60,
-            animation: 'popIn 0.16s ease-out',
-          }}
-        >
+        <div className="app-toast">
           {toast}
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar (Chess.com mobile style) */}
+      <nav className="mobile-bottom-nav" aria-label="Điều hướng">
+        <button
+          className={`mobile-nav-item${activeTab === 'play' && !sandboxMode ? ' active' : ''}`}
+          onClick={() => {
+            setActiveTab('play');
+            setActiveNav('play');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        >
+          <span className="mobile-nav-icon">♟️</span>
+          <span>Chơi</span>
+        </button>
+        <button
+          className={`mobile-nav-item${botConfig.enabled && !onlineSession && !sandboxMode ? ' active' : ''}`}
+          onClick={() => {
+            if (onlineSession) {
+              triggerToast('Rời phòng Online để đấu Bot.');
+              return;
+            }
+            setActiveTab('play');
+            setBotConfig((prev) => {
+              const nextEnabled = !prev.enabled;
+              if (nextEnabled) {
+                setSandboxMode(false);
+                setFlipped(prev.color === 'w');
+                triggerToast(
+                  `🤖 Đã bật đấu Bot (${prev.difficulty === 'easy' ? 'Dễ' : prev.difficulty === 'medium' ? 'Vừa' : 'Khó'})!`
+                );
+              } else {
+                triggerToast('Đã tắt chế độ đấu Bot.');
+              }
+              return { ...prev, enabled: nextEnabled };
+            });
+            setTimeout(() => {
+              document.querySelector('.panel-actions')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }, 80);
+          }}
+        >
+          <span className="mobile-nav-icon">🤖</span>
+          <span>Bot</span>
+        </button>
+        <button
+          className={`mobile-nav-item${onlineSession ? ' active' : ''}`}
+          onClick={() => setShowOnlineModal(true)}
+        >
+          <span className="mobile-nav-icon">🌐</span>
+          <span>Online</span>
+        </button>
+        <button
+          className={`mobile-nav-item${sandboxMode ? ' active' : ''}`}
+          onClick={() => {
+            if (onlineSession) {
+              triggerToast('Rời phòng Online để dùng Chế độ Test.');
+              return;
+            }
+            handleToggleSandboxMode();
+            setActiveTab('play');
+          }}
+        >
+          <span className="mobile-nav-icon">🧪</span>
+          <span>Test</span>
+        </button>
+        <button
+          className={`mobile-nav-item${activeTab === 'rules' ? ' active' : ''}`}
+          onClick={() => {
+            setActiveTab('rules');
+            setTimeout(() => {
+              document.querySelector('.right-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 60);
+          }}
+        >
+          <span className="mobile-nav-icon">📖</span>
+          <span>Luật</span>
+        </button>
+      </nav>
     </div>
   );
 }

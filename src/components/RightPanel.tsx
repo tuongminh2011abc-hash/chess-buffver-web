@@ -7,6 +7,7 @@ import {
   getTierConditionGroups,
   TIER_LABELS,
 } from '../engine/buffs';
+import type { BotConfig, BotDifficulty } from '../engine/botAI';
 import type {
   BuffDef,
   BuffInstance,
@@ -109,6 +110,11 @@ interface RightPanelProps {
   onSandboxResetBoard?: () => void;
   onSandboxGiveBuff?: (color: Color, buff: BuffDef) => void;
   onSandboxClearBuffs?: (color: Color) => void;
+  botConfig?: BotConfig;
+  botThinking?: boolean;
+  onToggleBot?: () => void;
+  onChangeBotDifficulty?: (difficulty: BotDifficulty) => void;
+  onChangeBotColor?: (color: Color) => void;
 }
 
 const TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
@@ -142,6 +148,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onSandboxResetBoard,
   onSandboxGiveBuff,
   onSandboxClearBuffs,
+  botConfig,
+  botThinking = false,
+  onToggleBot,
+  onChangeBotDifficulty,
+  onChangeBotColor,
 }) => {
   const [trayFlipped, setTrayFlipped] = useState(false); // false = Đen trên / Trắng dưới, true = Trắng trên / Đen dưới
   const [hoveredBuff, setHoveredBuff] = useState<BuffDef | null>(null);
@@ -793,6 +804,20 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   {sandboxMode ? '🧪 Đang Test' : '🧪 Chế độ Test'}
                 </button>
               )}
+              {!onlineSession && onToggleBot && (
+                <button
+                  className={`chess-btn-secondary${botConfig?.enabled ? ' active' : ''}`}
+                  onClick={onToggleBot}
+                  style={{
+                    flex: 1,
+                    ...(botConfig?.enabled
+                      ? { background: '#2d4a22', borderColor: '#81b64c', color: '#fff' }
+                      : {}),
+                  }}
+                >
+                  {botConfig?.enabled ? '🤖 Đang đấu Bot' : '🤖 Đấu Bot'}
+                </button>
+              )}
               {!onlineSession && (
                 <button
                   className="chess-btn-primary"
@@ -803,6 +828,50 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 </button>
               )}
             </div>
+            {!onlineSession && !sandboxMode && botConfig?.enabled && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  background: '#1e1d1b',
+                  border: '1px solid #3c3a36',
+                  borderRadius: 6,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
+                  <span style={{ color: '#cbd5e1', fontWeight: 600 }}>
+                    {botThinking ? '🤖 Bot đang suy nghĩ...' : '🤖 Bot Hybrid (Stockfish + Skill)'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
+                    <button
+                      key={lvl}
+                      className={`time-pill ${botConfig.difficulty === lvl ? 'active' : ''}`}
+                      style={{ flex: 1, padding: '4px 6px', fontSize: 11.5 }}
+                      onClick={() => onChangeBotDifficulty?.(lvl)}
+                    >
+                      {lvl === 'easy' ? 'Dễ' : lvl === 'medium' ? 'Vừa' : 'Khó'}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {(['b', 'w'] as Color[]).map((c) => (
+                    <button
+                      key={c}
+                      className={`time-pill ${botConfig.color === c ? 'active' : ''}`}
+                      style={{ flex: 1, padding: '4px 6px', fontSize: 11.5 }}
+                      onClick={() => onChangeBotColor?.(c)}
+                    >
+                      {c === 'b' ? 'Bot cầm Đen' : 'Bot cầm Trắng'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </>
       ) : (
