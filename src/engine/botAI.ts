@@ -33,10 +33,102 @@ import type { BuffId, Color, GameState, Move, PieceType, Pos } from './types';
 
 export type { BotDifficulty };
 
+export const MIN_BOT_ELO = 400;
+export const MAX_BOT_ELO = 2600;
+export const DEFAULT_BOT_ELO = 1200;
+
 export interface BotConfig {
   enabled: boolean;
   color: Color;
-  difficulty: BotDifficulty;
+  elo: number;
+}
+
+export interface EloParams {
+  skillLevel: number;
+  depth: number;
+  moveTimeMs: number;
+  skillUseChance: number;
+  noise: number;
+  isHard: boolean;
+  isEasy: boolean;
+}
+
+export function getEloLabel(elo: number): string {
+  if (elo < 700) return 'Tập sự';
+  if (elo < 1050) return 'Mới chơi';
+  if (elo < 1400) return 'Nghiệp dư';
+  if (elo < 1750) return 'Khá';
+  if (elo < 2100) return 'Mạnh';
+  if (elo < 2400) return 'Kiện tướng';
+  return 'Đại kiện tướng';
+}
+
+export function getEloParams(elo: number): EloParams {
+  const clamped = Math.max(MIN_BOT_ELO, Math.min(MAX_BOT_ELO, elo));
+  const t = (clamped - MIN_BOT_ELO) / (MAX_BOT_ELO - MIN_BOT_ELO); // 0..1
+  return {
+    skillLevel: Math.round(t * 20), // 0..20
+    depth: Math.max(1, Math.round(1 + t * 13)), // 1..14
+    moveTimeMs: Math.round(180 + t * 920), // 180..1100ms
+    skillUseChance: 0.35 + t * 0.65, // 0.35..1.0
+    noise: Math.round((1 - t) * 24), // 24..0
+    isHard: clamped >= 1750,
+    isEasy: clamped < 950,
+  };
+}
+
+// === LIGHTWEIGHT PERSISTENT BUFF LEARNING (localStorage bandit weights) ===
+const LEARNING_STORAGE_KEY = 'chessbuffer_bot_buff_weights_v1';
+
+interface BuffLearningStore {
+  games: number;
+  stats: Partial<Record<BuffId, { wins: number; total: number }>>;
+}
+
+function loadLearningStore(): BuffLearningStore {
+  try {
+    const raw = localStorage.getItem(LEARNING_STORAGE_KEY);
+    if (!raw) return { games: 0, stats: {} };
+    const parsed = JSON.parse(raw) as BuffLearningStore;
+    if (typeof parsed.games !== 'number' || !parsed.stats) {
+      return { games: 0, stats: {} };
+    }
+    return parsed;
+  } catch {
+    return { games: 0, stats: {} };
+  }
+}
+
+export function recordBotMatchOutcome(
+  buffIds: BuffId[],
+  result: 'win' | 'loss' | 'draw'
+): number {
+  const store = loadLearningStore();
+  store.games += 1;
+  const uniqueIds = Array.from(new Set(buffIds));
+  const scoreVal = result === 'win' ? 1 : result === 'draw' ? 0.5 : 0;
+  for (const id of uniqueIds) {
+    const cur = store.stats[id] ?? { wins: 0, total: 0 };
+    store.stats[id] = { wins: cur.wins + scoreVal, total: cur.total + 1 };
+  }
+  try {
+    localStorage.setItem(LEARNING_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage quota errors
+  }
+  return store.games;
+}
+
+export function getBotLearningGames(): number {
+  return loadLearningStore().games;
+}
+
+function getLearnedBuffDelta(id: BuffId): number {
+  const entry = loadLearningStore().stats[id];
+  if (!entry || entry.total === 0) return 0;
+  // Smoothed win-rate deviation from 50%, capped to [-15, +15]
+  const winRate = (entry.wins + 1) / (entry.total + 2);
+  return Math.max(-15, Math.min(15, (winRate - 0.5) * 30));
 }
 
 export type BotTurnAction =
@@ -94,31 +186,17 @@ const BUFF_PRIORITY: Partial<Record<BuffId, number>> = {
   king_sidestep: 32,
 };
 
-const DIFFICULTY_PRESETS: Record<
-  BotDifficulty,
-  {
-    skillLevel: number;
-    depth: number;
-    moveTimeMs: number;
-    skillUseChance: number;
-    noise: number;
-  }
-> = {
-  easy: { skillLevel: 2, depth: 3, moveTimeMs: 250, skillUseChance: 0.45, noise: 18 },
-  medium: { skillLevel: 8, depth: 7, moveTimeMs: 500, skillUseChance: 0.8, noise: 5 },
-  hard: { skillLevel: 16, depth: 12, moveTimeMs: 850, skillUseChance: 1.0, noise: 0 },
-};
-
 function getBuffScore(id: BuffId): number {
-  return BUFF_PRIORITY[id] ?? 30;
+  return (BUFF_PRIORITY[id] ?? 30) + getLearnedBuffDelta(id);
 }
 
 export function chooseBotBuffDraftAction(
   state: GameState,
-  difficulty: BotDifficulty
+  elo: number
 ): GameState {
   const draft = state.pendingBuffDraft;
   if (!draft) return state;
+  const params = getEloParams(elo);
 
   // Step 2: need to replace an existing buff in full tier
   if (draft.selectedNewBuff) {
@@ -141,20 +219,20 @@ export function chooseBotBuffDraftAction(
     return replaceBuffFromDraft(state, null);
   }
 
-  // Step 1: pick one of the choices (or reroll on hard if all low)
+  // Step 1: pick one of the choices (or reroll at high Elo if all low)
   const choices = draft.choices;
   if (choices.length === 0) return rejectBuffDraft(state);
 
   const sorted = [...choices].sort((a, b) => getBuffScore(b.id) - getBuffScore(a.id));
   if (
-    difficulty === 'hard' &&
+    params.isHard &&
     state.rerollsLeft[draft.color] > 0 &&
-    getBuffScore(sorted[0].id) < 40
+    getBuffScore(sorted[0].id) < 42
   ) {
     return rerollBuffDraft(state);
   }
 
-  if (difficulty === 'easy' && choices.length > 1 && Math.random() < 0.5) {
+  if (params.isEasy && choices.length > 1 && Math.random() < 0.5) {
     const pick = choices[Math.floor(Math.random() * choices.length)];
     return selectBuffFromDraft(state, pick);
   }
@@ -178,10 +256,9 @@ function findEnemyPieces(state: GameState, enemy: Color): { pos: Pos; value: num
 
 function tryChooseActiveBuff(
   state: GameState,
-  difficulty: BotDifficulty
+  params: EloParams
 ): BotTurnAction | null {
-  const preset = DIFFICULTY_PRESETS[difficulty];
-  if (Math.random() > preset.skillUseChance) return null;
+  if (Math.random() > params.skillUseChance) return null;
 
   const color = state.turn;
   const enemy = opposite(color);
@@ -191,7 +268,7 @@ function tryChooseActiveBuff(
   const enemyPiecesNonKing = findEnemyPieces(state, enemy).filter(
     (e) => e.type !== 'k' && !(state.board[e.pos.r][e.pos.c]?.frozenForTurns)
   );
-  const minTargetVal = difficulty === 'hard' ? 32 : 50;
+  const minTargetVal = params.isHard ? 32 : 50;
 
   // 1. Free buff: pawn_sprint (doesn't cost turn!)
   const sprint = myBuffs.find((b) => b.defId === 'pawn_sprint');
@@ -213,7 +290,7 @@ function tryChooseActiveBuff(
       }
       return false;
     })();
-    if (hasSprintPawn && Math.random() < (difficulty === 'hard' ? 0.9 : 0.6)) {
+    if (hasSprintPawn && Math.random() < (params.isHard ? 0.9 : 0.6)) {
       const next = activateFreeBuff(state, sprint.instanceId, 'pawn_sprint');
       if (next !== state) {
         return { kind: 'buff', nextState: next, label: 'Tốt Thần Tốc' };
@@ -251,7 +328,7 @@ function tryChooseActiveBuff(
       });
       const best = targets[0];
       const bp = state.board[best.r][best.c];
-      if (bp && PIECE_VALUE[bp.type] >= (difficulty === 'hard' ? 10 : 32)) {
+      if (bp && PIECE_VALUE[bp.type] >= (params.isHard ? 10 : 32)) {
         const next = executeSnipeOrMeteor(state, snipe.instanceId, 'rook_snipe', best);
         return { kind: 'buff', nextState: next, label: 'Pháo Đài Bắn Tỉa' };
       }
@@ -294,7 +371,7 @@ function tryChooseActiveBuff(
   const dbl = myBuffs.find((b) => b.defId === 'double_turn');
   if (dbl && !state.extraTurnPending && state.fullMoveNumber >= 4) {
     const hasCapture = getLegalMovesForGame(state).some((m) => !!m.captured);
-    if (hasCapture || difficulty === 'hard') {
+    if (hasCapture || params.isHard) {
       const next = activateFreeBuff(state, dbl.instanceId, 'double_turn');
       if (next !== state) {
         return { kind: 'buff', nextState: next, label: 'Nhân Đôi Lượt Đi' };
@@ -435,11 +512,10 @@ function tryChooseActiveBuff(
 function chooseFallbackMove(
   state: GameState,
   legalMoves: Move[],
-  difficulty: BotDifficulty
+  params: EloParams
 ): { move: Move; promotion?: PieceType } {
   const color = state.turn;
   const enemy = opposite(color);
-  const preset = DIFFICULTY_PRESETS[difficulty];
   const kingLost = state.kingCaptured[color];
   const enemyKing = findKing(state.board, enemy);
 
@@ -505,8 +581,8 @@ function chooseFallbackMove(
       score -= maxLoss * 0.85;
     }
 
-    if (preset.noise > 0) {
-      score += (Math.random() * 2 - 1) * preset.noise;
+    if (params.noise > 0) {
+      score += (Math.random() * 2 - 1) * params.noise;
     }
 
     if (score > bestScore + 0.01) {
@@ -524,14 +600,15 @@ function chooseFallbackMove(
 
 export async function computeBotTurn(
   state: GameState,
-  difficulty: BotDifficulty
+  elo: number
 ): Promise<BotTurnAction> {
   if (state.status !== 'playing' || state.pendingBuffDraft || state.pendingPromotion) {
     return { kind: 'none' };
   }
+  const params = getEloParams(elo);
 
   // 1. Check lightweight Buff/Skill AI first
-  const buffAction = tryChooseActiveBuff(state, difficulty);
+  const buffAction = tryChooseActiveBuff(state, params);
   if (buffAction) return buffAction;
 
   const legalMoves = getLegalMovesForGame(state);
@@ -540,11 +617,10 @@ export async function computeBotTurn(
   // 2. Try Stockfish WASM if both Kings are on the board
   const fen = stateToFen(state);
   if (fen) {
-    const preset = DIFFICULTY_PRESETS[difficulty];
     const uciMoves = await stockfishClient.getBestMoves(fen, {
-      skillLevel: preset.skillLevel,
-      depth: preset.depth,
-      moveTimeMs: preset.moveTimeMs,
+      skillLevel: params.skillLevel,
+      depth: params.depth,
+      moveTimeMs: params.moveTimeMs,
       multiPv: 4,
     });
 
@@ -572,7 +648,7 @@ export async function computeBotTurn(
   }
 
   // 3. Fallback native JS evaluator (handles missing King & buff-illegal Stockfish moves)
-  const fallback = chooseFallbackMove(state, legalMoves, difficulty);
+  const fallback = chooseFallbackMove(state, legalMoves, params);
   return {
     kind: 'move',
     move: fallback.move,

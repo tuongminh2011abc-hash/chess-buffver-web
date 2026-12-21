@@ -7,7 +7,12 @@ import {
   getTierConditionGroups,
   TIER_LABELS,
 } from '../engine/buffs';
-import type { BotConfig, BotDifficulty } from '../engine/botAI';
+import {
+  getEloLabel,
+  MAX_BOT_ELO,
+  MIN_BOT_ELO,
+  type BotConfig,
+} from '../engine/botAI';
 import type {
   BuffDef,
   BuffInstance,
@@ -112,8 +117,12 @@ interface RightPanelProps {
   onSandboxClearBuffs?: (color: Color) => void;
   botConfig?: BotConfig;
   botThinking?: boolean;
+  botLearnedGames?: number;
+  isMatchLocked?: boolean;
+  matchStarted?: boolean;
+  onStartMatch?: () => void;
   onToggleBot?: () => void;
-  onChangeBotDifficulty?: (difficulty: BotDifficulty) => void;
+  onChangeBotElo?: (elo: number) => void;
   onChangeBotColor?: (color: Color) => void;
 }
 
@@ -150,8 +159,12 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onSandboxClearBuffs,
   botConfig,
   botThinking = false,
+  botLearnedGames = 0,
+  isMatchLocked = false,
+  matchStarted = false,
+  onStartMatch,
   onToggleBot,
-  onChangeBotDifficulty,
+  onChangeBotElo,
   onChangeBotColor,
 }) => {
   const [trayFlipped, setTrayFlipped] = useState(false); // false = Đen trên / Trắng dưới, true = Trắng trên / Đen dưới
@@ -725,6 +738,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                     key={t.label}
                     className={`time-pill ${selectedMinutes === t.val ? 'active' : ''}`}
                     onClick={() => onNewGame(t.val)}
+                    disabled={isMatchLocked}
+                    style={isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
                   >
                     {t.label}
                   </button>
@@ -783,7 +798,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 <button
                   className="chess-btn-secondary"
                   onClick={onOpenSettings}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                  disabled={isMatchLocked}
                 >
                   {game.settings.mode === 'standard' ? '⚖️ Chế độ / Cài đặt' : '⚙️ Cài đặt Buff'}
                 </button>
@@ -791,7 +807,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <button
                 className="chess-btn-secondary"
                 onClick={onOpenOnline}
-                style={{ flex: 1 }}
+                style={{ flex: 1, ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                disabled={isMatchLocked}
               >
                 🌐 Chơi Online
               </button>
@@ -799,7 +816,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 <button
                   className={`chess-btn-secondary${sandboxMode ? ' active' : ''}`}
                   onClick={onToggleSandboxMode}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                  disabled={isMatchLocked}
                 >
                   {sandboxMode ? '🧪 Đang Test' : '🧪 Chế độ Test'}
                 </button>
@@ -808,17 +826,38 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 <button
                   className={`chess-btn-secondary${botConfig?.enabled ? ' active' : ''}`}
                   onClick={onToggleBot}
+                  disabled={isMatchLocked}
                   style={{
                     flex: 1,
                     ...(botConfig?.enabled
                       ? { background: '#2d4a22', borderColor: '#81b64c', color: '#fff' }
                       : {}),
+                    ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}),
                   }}
                 >
                   {botConfig?.enabled ? '🤖 Đang đấu Bot' : '🤖 Đấu Bot'}
                 </button>
               )}
-              {!onlineSession && (
+              {!onlineSession && !sandboxMode && (
+                !isMatchLocked ? (
+                  <button
+                    className="chess-btn-primary"
+                    style={{ flex: 1 }}
+                    onClick={() => onStartMatch?.()}
+                  >
+                    ▶️ {matchStarted && game.status === 'finished' ? 'Chơi lại' : 'Bắt đầu'}
+                  </button>
+                ) : (
+                  <button
+                    className="chess-btn-primary"
+                    style={{ flex: 1, opacity: 0.5, cursor: 'not-allowed' }}
+                    disabled
+                  >
+                    🔒 Đang đấu
+                  </button>
+                )
+              )}
+              {!onlineSession && sandboxMode && (
                 <button
                   className="chess-btn-primary"
                   style={{ flex: 1 }}
@@ -828,6 +867,18 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 </button>
               )}
             </div>
+            {isMatchLocked && (
+              <div
+                style={{
+                  marginTop: 6,
+                  fontSize: 11.5,
+                  color: '#fbbf24',
+                  textAlign: 'center',
+                }}
+              >
+                🔒 Đang trong trận — hãy bấm Đầu hàng để đổi chế độ hoặc chơi ván mới.
+              </div>
+            )}
             {!onlineSession && !sandboxMode && botConfig?.enabled && (
               <div
                 style={{
@@ -843,33 +894,53 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
                   <span style={{ color: '#cbd5e1', fontWeight: 600 }}>
-                    {botThinking ? '🤖 Bot đang suy nghĩ...' : '🤖 Bot Hybrid (Stockfish + Skill)'}
+                    {botThinking ? '🤖 Bot đang suy nghĩ...' : '🤖 Bot Hybrid (Stockfish + AI)'}
+                  </span>
+                  <span style={{ color: '#a3d96c', fontWeight: 700 }}>
+                    {botConfig.elo} Elo ({getEloLabel(botConfig.elo)})
                   </span>
                 </div>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
-                    <button
-                      key={lvl}
-                      className={`time-pill ${botConfig.difficulty === lvl ? 'active' : ''}`}
-                      style={{ flex: 1, padding: '4px 6px', fontSize: 11.5 }}
-                      onClick={() => onChangeBotDifficulty?.(lvl)}
-                    >
-                      {lvl === 'easy' ? 'Dễ' : lvl === 'medium' ? 'Vừa' : 'Khó'}
-                    </button>
-                  ))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 10.5, color: '#9ca3af' }}>{MIN_BOT_ELO}</span>
+                  <input
+                    type="range"
+                    min={MIN_BOT_ELO}
+                    max={MAX_BOT_ELO}
+                    step={50}
+                    value={botConfig.elo}
+                    disabled={isMatchLocked}
+                    onChange={(e) => onChangeBotElo?.(Number(e.target.value))}
+                    style={{
+                      flex: 1,
+                      accentColor: '#81b64c',
+                      cursor: isMatchLocked ? 'not-allowed' : 'pointer',
+                    }}
+                  />
+                  <span style={{ fontSize: 10.5, color: '#9ca3af' }}>{MAX_BOT_ELO}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {(['b', 'w'] as Color[]).map((c) => (
                     <button
                       key={c}
                       className={`time-pill ${botConfig.color === c ? 'active' : ''}`}
-                      style={{ flex: 1, padding: '4px 6px', fontSize: 11.5 }}
+                      style={{
+                        flex: 1,
+                        padding: '4px 6px',
+                        fontSize: 11.5,
+                        ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}),
+                      }}
+                      disabled={isMatchLocked}
                       onClick={() => onChangeBotColor?.(c)}
                     >
                       {c === 'b' ? 'Bot cầm Đen' : 'Bot cầm Trắng'}
                     </button>
                   ))}
                 </div>
+                {botLearnedGames > 0 && (
+                  <div style={{ fontSize: 10.5, color: '#94a3b8', textAlign: 'right' }}>
+                    🧠 Đã tự học trọng số Buff qua {botLearnedGames} ván
+                  </div>
+                )}
               </div>
             )}
           </div>

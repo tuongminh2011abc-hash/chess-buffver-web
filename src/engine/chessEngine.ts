@@ -633,6 +633,20 @@ export function refreshCheckAndStatus(state: GameState): GameState {
     };
   }
 
+  // Stalemate / no legal moves left (including when kingless and all remaining pieces are blocked)
+  if (
+    next.status === 'playing' &&
+    !next.inCheck[next.turn] &&
+    countPieces(next.board, next.turn) > 0 &&
+    getLegalMovesForGame(next).length === 0
+  ) {
+    next.status = 'finished';
+    next.result = {
+      winner: 'draw',
+      reason: `Hòa! ${next.turn === 'w' ? 'Trắng' : 'Đen'} không còn nước đi hợp lệ (hết nước / Stalemate)!`,
+    };
+  }
+
   return next;
 }
 

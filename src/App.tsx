@@ -19,10 +19,13 @@ import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
 import {
   chooseBotBuffDraftAction,
   computeBotTurn,
+  DEFAULT_BOT_ELO,
+  getBotLearningGames,
+  getEloLabel,
+  recordBotMatchOutcome,
   type BotConfig,
-  type BotDifficulty,
 } from './engine/botAI';
-import type { Color, UltimateAnimEvent } from './engine/types';
+import type { BuffId, Color, UltimateAnimEvent } from './engine/types';
 import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
@@ -102,9 +105,64 @@ export function App() {
   const [botConfig, setBotConfig] = useState<BotConfig>({
     enabled: false,
     color: 'b',
-    difficulty: 'medium',
+    elo: DEFAULT_BOT_ELO,
   });
   const [botThinking, setBotThinking] = useState(false);
+  const [botLearnedGames, setBotLearnedGames] = useState<number>(() => getBotLearningGames());
+  const botUsedBuffsRef = useRef<Set<BuffId>>(new Set());
+  const botOutcomeRecordedRef = useRef(false);
+  const [matchStarted, setMatchStarted] = useState(false);
+  const localCountdownTimerRef = useRef<number | null>(null);
+
+  const isMatchLocked =
+    !sandboxMode &&
+    (onlineSession
+      ? onlineSession.status === 'playing' || onlineSession.status === 'countdown'
+      : matchStarted && game.status === 'playing');
+
+  const startLocalCountdown = (minutes: number | null, customSettings?: GameSettings) => {
+    if (localCountdownTimerRef.current) {
+      window.clearInterval(localCountdownTimerRef.current);
+      localCountdownTimerRef.current = null;
+    }
+    botUsedBuffsRef.current.clear();
+    botOutcomeRecordedRef.current = false;
+    setSelectedMinutes(minutes);
+    const sec = minutes === null ? null : minutes * 60;
+    setClocks({ w: sec, b: sec });
+    setGame((prev) => createInitialState(customSettings ?? prev.settings));
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+    setViewIndex(null);
+    setShowGameOverModal(false);
+    setShowSettingsModal(false);
+    setMatchStarted(true);
+    setCountdownNum(3);
+
+    let count = 3;
+    localCountdownTimerRef.current = window.setInterval(() => {
+      count -= 1;
+      if (count > 0) {
+        setCountdownNum(count);
+      } else if (count === 0) {
+        setCountdownNum(0);
+      } else {
+        setCountdownNum(null);
+        if (localCountdownTimerRef.current) {
+          window.clearInterval(localCountdownTimerRef.current);
+          localCountdownTimerRef.current = null;
+        }
+      }
+    }, 850);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (localCountdownTimerRef.current) {
+        window.clearInterval(localCountdownTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const anim = game.lastUltimateAnim;
@@ -391,9 +449,12 @@ export function App() {
         if (!prev.pendingBuffDraft || prev.pendingBuffDraft.color !== botConfig.color) {
           return prev;
         }
-        const next = chooseBotBuffDraftAction(prev, botConfig.difficulty);
+        const next = chooseBotBuffDraftAction(prev, botConfig.elo);
         if (next !== prev && !next.pendingBuffDraft && prev.pendingBuffDraft) {
           sound.buff();
+          for (const b of next.buffs[botConfig.color]) {
+            botUsedBuffsRef.current.add(b.defId);
+          }
         }
         return next;
       });
@@ -401,12 +462,40 @@ export function App() {
     return () => clearTimeout(timer);
   }, [botConfig, onlineSession, sandboxMode, game.status, game.pendingBuffDraft]);
 
+  // Record bot buff outcomes when a match finishes (lightweight persistent learning)
+  useEffect(() => {
+    if (
+      !botConfig.enabled ||
+      onlineSession ||
+      sandboxMode ||
+      game.status !== 'finished' ||
+      !game.result ||
+      botOutcomeRecordedRef.current
+    ) {
+      return;
+    }
+    botOutcomeRecordedRef.current = true;
+    const outcome =
+      game.result.winner === 'draw'
+        ? 'draw'
+        : game.result.winner === botConfig.color
+        ? 'win'
+        : 'loss';
+    for (const b of game.buffs[botConfig.color]) {
+      botUsedBuffsRef.current.add(b.defId);
+    }
+    const total = recordBotMatchOutcome(Array.from(botUsedBuffsRef.current), outcome);
+    setBotLearnedGames(total);
+  }, [botConfig, onlineSession, sandboxMode, game.status, game.result, game.buffs]);
+
   // Bot automatically plays its turn (Hybrid: lightweight Skill AI + Stockfish WASM + fallback)
   useEffect(() => {
     if (
       !botConfig.enabled ||
       onlineSession ||
       sandboxMode ||
+      !matchStarted ||
+      countdownNum !== null ||
       activeUltimateAnim ||
       game.status !== 'playing' ||
       game.pendingBuffDraft ||
@@ -422,7 +511,7 @@ export function App() {
 
     const timer = setTimeout(async () => {
       try {
-        const action = await computeBotTurn(game, botConfig.difficulty);
+        const action = await computeBotTurn(game, botConfig.elo);
         if (cancelled) return;
         if (action.kind === 'buff') {
           sound.buff();
@@ -449,6 +538,8 @@ export function App() {
     botConfig,
     onlineSession,
     sandboxMode,
+    countdownNum,
+    matchStarted,
     activeUltimateAnim,
     game,
   ]);
@@ -790,6 +881,11 @@ export function App() {
 
     if (game.status !== 'playing') return;
     if (game.pendingPromotion || game.pendingBuffDraft) return;
+    if (!sandboxMode && !onlineSession && countdownNum !== null) return;
+    if (!sandboxMode && !onlineSession && !matchStarted) {
+      triggerToast('▶️ Bấm nút "Bắt đầu" để vào trận!');
+      return;
+    }
     if (onlineSession) {
       if (onlineSession.status !== 'playing') {
         triggerToast(
@@ -1321,6 +1417,10 @@ export function App() {
   };
 
   const handleToggleSandboxMode = () => {
+    if (isMatchLocked) {
+      triggerToast('🔒 Đang trong trận! Hãy đầu hàng để chuyển sang Chế độ Test.');
+      return;
+    }
     if (onlineSession) {
       triggerToast('⚠️ Hãy thoát phòng Online trước khi vào Chế độ Test!');
       return;
@@ -1421,6 +1521,10 @@ export function App() {
     setViewIndex(null);
     setShowGameOverModal(false);
     setShowSettingsModal(false);
+    setMatchStarted(false);
+    setCountdownNum(null);
+    botUsedBuffsRef.current.clear();
+    botOutcomeRecordedRef.current = false;
   };
 
   const handleResign = () => {
@@ -1551,7 +1655,7 @@ export function App() {
         ? `${onlineSession.hostName} (${color === 'w' ? 'Trắng' : 'Đen'})`
         : `${onlineSession.guestName ?? 'Đang chờ...'} (${color === 'w' ? 'Trắng' : 'Đen'})`
       : !onlineSession && !sandboxMode && botConfig.enabled && color === botConfig.color
-      ? `🤖 Bot (${botConfig.difficulty === 'easy' ? 'Dễ' : botConfig.difficulty === 'medium' ? 'Vừa' : 'Khó'}) (${color === 'w' ? 'Trắng' : 'Đen'})`
+      ? `🤖 Bot ${botConfig.elo} (${getEloLabel(botConfig.elo)})`
       : color === 'w'
       ? 'Người chơi 1 (Trắng)'
       : 'Người chơi 2 (Đen)';
@@ -1613,15 +1717,16 @@ export function App() {
             className={`mobile-icon-btn${botConfig.enabled && !onlineSession && !sandboxMode ? ' active' : ''}`}
             title="Đấu Bot"
             onClick={() => {
-              if (onlineSession) return;
+              if (onlineSession || isMatchLocked) {
+                triggerToast('🔒 Đang trong trận! Hãy đầu hàng để đổi chế độ.');
+                return;
+              }
               setBotConfig((prev) => {
                 const nextEnabled = !prev.enabled;
                 if (nextEnabled) {
                   setSandboxMode(false);
                   setFlipped(prev.color === 'w');
-                  triggerToast(
-                    `🤖 Đã bật đấu Bot (${prev.difficulty === 'easy' ? 'Dễ' : prev.difficulty === 'medium' ? 'Vừa' : 'Khó'})!`
-                  );
+                  triggerToast(`🤖 Đã bật đấu Bot (${prev.elo} Elo)!`);
                 } else {
                   triggerToast('Đã tắt chế độ đấu Bot.');
                 }
@@ -1634,7 +1739,13 @@ export function App() {
           <button
             className="mobile-icon-btn"
             title="Cài đặt Buff"
-            onClick={() => setShowSettingsModal(true)}
+            onClick={() => {
+              if (isMatchLocked) {
+                triggerToast('🔒 Đang trong trận! Hãy đầu hàng để đổi cài đặt.');
+                return;
+              }
+              setShowSettingsModal(true);
+            }}
           >
             ⚙️
           </button>
@@ -1986,25 +2097,33 @@ export function App() {
           onSandboxClearBuffs={handleSandboxClearBuffs}
           botConfig={botConfig}
           botThinking={botThinking}
+          botLearnedGames={botLearnedGames}
+          isMatchLocked={isMatchLocked}
+          matchStarted={matchStarted}
+          onStartMatch={() => startLocalCountdown(selectedMinutes)}
           onToggleBot={() => {
+            if (isMatchLocked) {
+              triggerToast('🔒 Đang trong trận! Hãy đầu hàng để đổi chế độ.');
+              return;
+            }
             setBotConfig((prev) => {
               const nextEnabled = !prev.enabled;
               if (nextEnabled) {
                 setSandboxMode(false);
                 setFlipped(prev.color === 'w');
-                triggerToast(
-                  `🤖 Đã bật đấu Bot (${prev.difficulty === 'easy' ? 'Dễ' : prev.difficulty === 'medium' ? 'Vừa' : 'Khó'})!`
-                );
+                triggerToast(`🤖 Đã bật đấu Bot (${prev.elo} Elo)!`);
               } else {
                 triggerToast('Đã tắt chế độ đấu Bot.');
               }
               return { ...prev, enabled: nextEnabled };
             });
           }}
-          onChangeBotDifficulty={(difficulty: BotDifficulty) => {
-            setBotConfig((prev) => ({ ...prev, difficulty }));
+          onChangeBotElo={(elo: number) => {
+            if (isMatchLocked) return;
+            setBotConfig((prev) => ({ ...prev, elo }));
           }}
           onChangeBotColor={(color: Color) => {
+            if (isMatchLocked) return;
             setBotConfig((prev) => ({ ...prev, color }));
             setFlipped(color === 'w');
           }}
@@ -2233,8 +2352,12 @@ export function App() {
         <button
           className={`mobile-nav-item${botConfig.enabled && !onlineSession && !sandboxMode ? ' active' : ''}`}
           onClick={() => {
-            if (onlineSession) {
-              triggerToast('Rời phòng Online để đấu Bot.');
+            if (onlineSession || isMatchLocked) {
+              triggerToast(
+                onlineSession
+                  ? 'Rời phòng Online để đấu Bot.'
+                  : '🔒 Đang trong trận! Hãy đầu hàng để đổi chế độ.'
+              );
               return;
             }
             setActiveTab('play');
@@ -2243,9 +2366,7 @@ export function App() {
               if (nextEnabled) {
                 setSandboxMode(false);
                 setFlipped(prev.color === 'w');
-                triggerToast(
-                  `🤖 Đã bật đấu Bot (${prev.difficulty === 'easy' ? 'Dễ' : prev.difficulty === 'medium' ? 'Vừa' : 'Khó'})!`
-                );
+                triggerToast(`🤖 Đã bật đấu Bot (${prev.elo} Elo)!`);
               } else {
                 triggerToast('Đã tắt chế độ đấu Bot.');
               }
@@ -2261,7 +2382,13 @@ export function App() {
         </button>
         <button
           className={`mobile-nav-item${onlineSession ? ' active' : ''}`}
-          onClick={() => setShowOnlineModal(true)}
+          onClick={() => {
+            if (isMatchLocked) {
+              triggerToast('🔒 Đang trong trận! Hãy đầu hàng để vào phòng Online.');
+              return;
+            }
+            setShowOnlineModal(true);
+          }}
         >
           <span className="mobile-nav-icon">🌐</span>
           <span>Online</span>
