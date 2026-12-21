@@ -20,7 +20,6 @@ import {
   opposite,
   rejectBuffDraft,
   replaceBuffFromDraft,
-  rerollBuffDraft,
   selectBuffFromDraft,
 } from './chessEngine';
 import {
@@ -77,58 +76,16 @@ export function getEloParams(elo: number): EloParams {
   };
 }
 
-// === LIGHTWEIGHT PERSISTENT BUFF LEARNING (localStorage bandit weights) ===
-const LEARNING_STORAGE_KEY = 'chessbuffer_bot_buff_weights_v1';
-
-interface BuffLearningStore {
-  games: number;
-  stats: Partial<Record<BuffId, { wins: number; total: number }>>;
-}
-
-function loadLearningStore(): BuffLearningStore {
-  try {
-    const raw = localStorage.getItem(LEARNING_STORAGE_KEY);
-    if (!raw) return { games: 0, stats: {} };
-    const parsed = JSON.parse(raw) as BuffLearningStore;
-    if (typeof parsed.games !== 'number' || !parsed.stats) {
-      return { games: 0, stats: {} };
-    }
-    return parsed;
-  } catch {
-    return { games: 0, stats: {} };
-  }
-}
-
+// Learning helpers kept dormant until core bot play is finalized
 export function recordBotMatchOutcome(
-  buffIds: BuffId[],
-  result: 'win' | 'loss' | 'draw'
+  _buffIds: BuffId[],
+  _result: 'win' | 'loss' | 'draw'
 ): number {
-  const store = loadLearningStore();
-  store.games += 1;
-  const uniqueIds = Array.from(new Set(buffIds));
-  const scoreVal = result === 'win' ? 1 : result === 'draw' ? 0.5 : 0;
-  for (const id of uniqueIds) {
-    const cur = store.stats[id] ?? { wins: 0, total: 0 };
-    store.stats[id] = { wins: cur.wins + scoreVal, total: cur.total + 1 };
-  }
-  try {
-    localStorage.setItem(LEARNING_STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // ignore storage quota errors
-  }
-  return store.games;
+  return 0;
 }
 
 export function getBotLearningGames(): number {
-  return loadLearningStore().games;
-}
-
-function getLearnedBuffDelta(id: BuffId): number {
-  const entry = loadLearningStore().stats[id];
-  if (!entry || entry.total === 0) return 0;
-  // Smoothed win-rate deviation from 50%, capped to [-15, +15]
-  const winRate = (entry.wins + 1) / (entry.total + 2);
-  return Math.max(-15, Math.min(15, (winRate - 0.5) * 30));
+  return 0;
 }
 
 export type BotTurnAction =
@@ -186,8 +143,9 @@ const BUFF_PRIORITY: Partial<Record<BuffId, number>> = {
   king_sidestep: 32,
 };
 
+// Base buff priority scores (deterministic, reliable before adding learning later)
 function getBuffScore(id: BuffId): number {
-  return (BUFF_PRIORITY[id] ?? 30) + getLearnedBuffDelta(id);
+  return BUFF_PRIORITY[id] ?? 30;
 }
 
 export function chooseBotBuffDraftAction(
@@ -198,14 +156,15 @@ export function chooseBotBuffDraftAction(
   if (!draft) return state;
   const params = getEloParams(elo);
 
-  // Step 2: need to replace an existing buff in full tier
-  if (draft.selectedNewBuff) {
-    const newScore = getBuffScore(draft.selectedNewBuff.id);
-    const sameTier = state.buffs[draft.color].filter(
-      (b) => BUFF_CATALOG[b.defId].tier === draft.tier
+  const resolveReplace = (s: GameState): GameState => {
+    const d = s.pendingBuffDraft;
+    if (!d || !d.selectedNewBuff) return s;
+    const newScore = getBuffScore(d.selectedNewBuff.id);
+    const sameTier = s.buffs[d.color].filter(
+      (b) => BUFF_CATALOG[b.defId].tier === d.tier
     );
     if (sameTier.length === 0) {
-      return replaceBuffFromDraft(state, null);
+      return replaceBuffFromDraft(s, null);
     }
     let weakest = sameTier[0];
     for (const b of sameTier) {
@@ -213,31 +172,42 @@ export function chooseBotBuffDraftAction(
         weakest = b;
       }
     }
-    if (newScore > getBuffScore(weakest.defId)) {
-      return replaceBuffFromDraft(state, weakest.instanceId);
-    }
-    return replaceBuffFromDraft(state, null);
+    return replaceBuffFromDraft(
+      s,
+      newScore > getBuffScore(weakest.defId) ? weakest.instanceId : null
+    );
+  };
+
+  // Step 2: already in replace state
+  if (draft.selectedNewBuff) {
+    const res = resolveReplace(state);
+    return res.pendingBuffDraft === state.pendingBuffDraft
+      ? rejectBuffDraft(state)
+      : res;
   }
 
-  // Step 1: pick one of the choices (or reroll at high Elo if all low)
+  // Step 1: always pick a buff cleanly (no reroll loops that can stall)
   const choices = draft.choices;
-  if (choices.length === 0) return rejectBuffDraft(state);
+  if (!choices || choices.length === 0) {
+    return rejectBuffDraft(state);
+  }
 
   const sorted = [...choices].sort((a, b) => getBuffScore(b.id) - getBuffScore(a.id));
-  if (
-    params.isHard &&
-    state.rerollsLeft[draft.color] > 0 &&
-    getBuffScore(sorted[0].id) < 42
-  ) {
-    return rerollBuffDraft(state);
-  }
+  const chosen =
+    params.isEasy && choices.length > 1 && Math.random() < 0.45
+      ? choices[Math.floor(Math.random() * choices.length)]
+      : sorted[0];
 
-  if (params.isEasy && choices.length > 1 && Math.random() < 0.5) {
-    const pick = choices[Math.floor(Math.random() * choices.length)];
-    return selectBuffFromDraft(state, pick);
+  let next = selectBuffFromDraft(state, chosen);
+  // If tier was full, immediately complete the replace step in the same action
+  if (next.pendingBuffDraft?.selectedNewBuff) {
+    next = resolveReplace(next);
   }
-
-  return selectBuffFromDraft(state, sorted[0]);
+  // Absolute safety guard: never leave bot stuck on the exact same draft
+  if (next.pendingBuffDraft === state.pendingBuffDraft) {
+    next = rejectBuffDraft(state);
+  }
+  return next;
 }
 
 function findEnemyPieces(state: GameState, enemy: Color): { pos: Pos; value: number; type: PieceType }[] {

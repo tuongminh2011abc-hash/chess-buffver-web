@@ -20,7 +20,6 @@ import {
   chooseBotBuffDraftAction,
   computeBotTurn,
   DEFAULT_BOT_ELO,
-  getBotLearningGames,
   getEloLabel,
   recordBotMatchOutcome,
   type BotConfig,
@@ -108,7 +107,6 @@ export function App() {
     elo: DEFAULT_BOT_ELO,
   });
   const [botThinking, setBotThinking] = useState(false);
-  const [botLearnedGames, setBotLearnedGames] = useState<number>(() => getBotLearningGames());
   const botUsedBuffsRef = useRef<Set<BuffId>>(new Set());
   const botOutcomeRecordedRef = useRef(false);
   const [matchStarted, setMatchStarted] = useState(false);
@@ -432,7 +430,7 @@ export function App() {
     }
   };
 
-  // Bot automatically handles its own Buff Draft
+  // Bot automatically handles its own Buff Draft (guaranteed 1-step resolution)
   useEffect(() => {
     if (
       !botConfig.enabled ||
@@ -446,21 +444,36 @@ export function App() {
     }
     const timer = setTimeout(() => {
       setGame((prev) => {
-        if (!prev.pendingBuffDraft || prev.pendingBuffDraft.color !== botConfig.color) {
+        if (
+          prev.status !== 'playing' ||
+          !prev.pendingBuffDraft ||
+          prev.pendingBuffDraft.color !== botConfig.color
+        ) {
           return prev;
         }
         const next = chooseBotBuffDraftAction(prev, botConfig.elo);
-        if (next !== prev && !next.pendingBuffDraft && prev.pendingBuffDraft) {
-          sound.buff();
-          for (const b of next.buffs[botConfig.color]) {
-            botUsedBuffsRef.current.add(b.defId);
+        if (next !== prev) {
+          const gained = next.history[next.history.length - 1]?.buffGained;
+          if (gained && gained.color === botConfig.color) {
+            sound.buff();
+            triggerToast(
+              `🤖 Bot chọn Buff: ${gained.buff.icon} ${gained.buff.name}`
+            );
           }
         }
         return next;
       });
-    }, 550);
+    }, 350);
     return () => clearTimeout(timer);
-  }, [botConfig, onlineSession, sandboxMode, game.status, game.pendingBuffDraft]);
+  }, [
+    botConfig.enabled,
+    botConfig.color,
+    botConfig.elo,
+    onlineSession,
+    sandboxMode,
+    game.status,
+    game.pendingBuffDraft,
+  ]);
 
   // Record bot buff outcomes when a match finishes (lightweight persistent learning)
   useEffect(() => {
@@ -484,8 +497,7 @@ export function App() {
     for (const b of game.buffs[botConfig.color]) {
       botUsedBuffsRef.current.add(b.defId);
     }
-    const total = recordBotMatchOutcome(Array.from(botUsedBuffsRef.current), outcome);
-    setBotLearnedGames(total);
+    recordBotMatchOutcome(Array.from(botUsedBuffsRef.current), outcome);
   }, [botConfig, onlineSession, sandboxMode, game.status, game.result, game.buffs]);
 
   // Bot automatically plays its turn (Hybrid: lightweight Skill AI + Stockfish WASM + fallback)
@@ -1661,8 +1673,9 @@ export function App() {
       : 'Người chơi 2 (Đen)';
 
     const isChoosingBuff =
-      (!!onlineSession && game.pendingBuffDraft?.color === color) ||
-      (botConfig.enabled && !onlineSession && !sandboxMode && game.pendingBuffDraft?.color === color);
+      game.status === 'playing' &&
+      ((!!onlineSession && game.pendingBuffDraft?.color === color) ||
+        (botConfig.enabled && !onlineSession && !sandboxMode && game.pendingBuffDraft?.color === color));
 
     return (
       <PlayerBar
@@ -2097,7 +2110,6 @@ export function App() {
           onSandboxClearBuffs={handleSandboxClearBuffs}
           botConfig={botConfig}
           botThinking={botThinking}
-          botLearnedGames={botLearnedGames}
           isMatchLocked={isMatchLocked}
           matchStarted={matchStarted}
           onStartMatch={() => startLocalCountdown(selectedMinutes)}
