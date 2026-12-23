@@ -756,42 +756,35 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                   ▶️ Bắt đầu trận đấu
                 </button>
               )}
-              <button
-                className="chess-btn-secondary"
-                onClick={onDraw}
-                disabled={
-                  game.status !== 'playing' ||
-                  onlineSession?.status === 'waiting' ||
-                  onlineSession?.status === 'ready' ||
-                  onlineSession?.status === 'countdown'
-                }
-              >
-                🤝 Cầu hòa
-              </button>
-              <button
-                className="chess-btn-secondary"
-                onClick={() => {
-                  if (!resignConfirm) {
-                    setResignConfirm(true);
-                  } else {
-                    setResignConfirm(false);
-                    onResign();
-                  }
-                }}
-                style={
-                  resignConfirm
-                    ? { background: '#7a2727', borderColor: '#ff7b72', color: '#fff' }
-                    : undefined
-                }
-                disabled={
-                  game.status !== 'playing' ||
-                  onlineSession?.status === 'waiting' ||
-                  onlineSession?.status === 'ready' ||
-                  onlineSession?.status === 'countdown'
-                }
-              >
-                {resignConfirm ? '⚠️ Xác nhận đầu hàng?' : '🏳️ Đầu hàng'}
-              </button>
+              {game.status === 'playing' &&
+                (onlineSession ? onlineSession.status === 'playing' : sandboxMode || matchStarted) && (
+                  <>
+                    <button
+                      className="chess-btn-secondary"
+                      onClick={onDraw}
+                    >
+                      🤝 Cầu hòa
+                    </button>
+                    <button
+                      className="chess-btn-secondary"
+                      onClick={() => {
+                        if (!resignConfirm) {
+                          setResignConfirm(true);
+                        } else {
+                          setResignConfirm(false);
+                          onResign();
+                        }
+                      }}
+                      style={
+                        resignConfirm
+                          ? { background: '#7a2727', borderColor: '#ff7b72', color: '#fff' }
+                          : undefined
+                      }
+                    >
+                      {resignConfirm ? '⚠️ Xác nhận đầu hàng?' : '🏳️ Đầu hàng'}
+                    </button>
+                  </>
+                )}
             </div>
             <div className="action-row">
               {!onlineSession && (

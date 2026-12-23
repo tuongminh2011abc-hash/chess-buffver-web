@@ -209,6 +209,16 @@ class StockfishClient {
     });
   }
 
+  public stop() {
+    if (this.worker && this.busy) {
+      try {
+        this.worker.postMessage('stop');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   public terminate() {
     if (this.worker) {
       try {

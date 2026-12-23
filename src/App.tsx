@@ -16,6 +16,7 @@ import { PlayerBar, computeMaterialDiff } from './components/PlayerBar';
 import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
 import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
+import { stockfishClient } from './engine/stockfishWorker';
 import {
   chooseBotBuffDraftAction,
   computeBotTurn,
@@ -126,6 +127,8 @@ export function App() {
     }
     botUsedBuffsRef.current.clear();
     botOutcomeRecordedRef.current = false;
+    stockfishClient.stop();
+    setBotThinking(false);
     setSelectedMinutes(minutes);
     const sec = minutes === null ? null : minutes * 60;
     setClocks({ w: sec, b: sec });
@@ -1557,12 +1560,15 @@ export function App() {
     setShowSettingsModal(false);
     setMatchStarted(false);
     setCountdownNum(null);
+    stockfishClient.stop();
+    setBotThinking(false);
     botUsedBuffsRef.current.clear();
     botOutcomeRecordedRef.current = false;
   };
 
   const handleResign = () => {
     if (game.status !== 'playing') return;
+    if (!onlineSession && !sandboxMode && !matchStarted) return;
     const winner = onlineSession
       ? opposite(onlineSession.myColor)
       : opposite(game.turn);
@@ -1583,6 +1589,7 @@ export function App() {
 
   const handleDraw = () => {
     if (game.status !== 'playing') return;
+    if (!onlineSession && !sandboxMode && !matchStarted) return;
     if (onlineSession) {
       if (onlineSession.drawOfferBy === onlineSession.myColor) {
         triggerToast('⏳ Đã gửi lời mời hòa, đang chờ đối thủ...');
@@ -2286,7 +2293,7 @@ export function App() {
               });
               triggerToast('🔄 Đã gửi lời mời tái đấu tới đối thủ!');
             } else {
-              handleNewGame(selectedMinutes);
+              startLocalCountdown(selectedMinutes);
             }
           }}
           onClose={() => setShowGameOverModal(false)}
