@@ -1,6 +1,7 @@
 import { BUFF_CATALOG } from './buffs';
 import {
   activateFreeBuff,
+  countPieces,
   executeCelestialJudgment,
   executeFreezeEnemy,
   executeKnightDoubleJump,
@@ -28,7 +29,7 @@ import {
   uciToMoveCoords,
   type BotDifficulty,
 } from './stockfishWorker';
-import type { BuffId, Color, GameState, Move, PieceType, Pos } from './types';
+import type { Board, BuffId, Color, GameState, Move, PieceType, Pos } from './types';
 
 export type { BotDifficulty };
 
@@ -94,12 +95,12 @@ export type BotTurnAction =
   | { kind: 'none' };
 
 const PIECE_VALUE: Record<PieceType, number> = {
-  p: 10,
-  n: 32,
-  b: 33,
-  r: 50,
-  q: 90,
-  k: 1000,
+  p: 100,
+  n: 320,
+  b: 335,
+  r: 500,
+  q: 900,
+  k: 0, // Handled explicitly with variant King-capture trade-off logic
 };
 
 const BUFF_PRIORITY: Partial<Record<BuffId, number>> = {
@@ -143,9 +144,218 @@ const BUFF_PRIORITY: Partial<Record<BuffId, number>> = {
   king_sidestep: 32,
 };
 
-// Base buff priority scores (deterministic, reliable before adding learning later)
-function getBuffScore(id: BuffId): number {
-  return BUFF_PRIORITY[id] ?? 30;
+// Lightweight piece-square bonuses (from White's perspective; mirrored for Black)
+const PAWN_PST = [
+  [0, 0, 0, 0, 0, 0, 0, 0],
+  [50, 50, 50, 50, 50, 50, 50, 50],
+  [12, 14, 22, 32, 32, 22, 14, 12],
+  [6, 8, 14, 28, 28, 14, 8, 6],
+  [2, 4, 8, 22, 22, 8, 4, 2],
+  [4, -4, -6, 2, 2, -6, -4, 4],
+  [6, 10, 10, -18, -18, 10, 10, 6],
+  [0, 0, 0, 0, 0, 0, 0, 0],
+];
+
+const KNIGHT_PST = [
+  [-45, -35, -25, -25, -25, -25, -35, -45],
+  [-35, -18, 0, 4, 4, 0, -18, -35],
+  [-25, 4, 12, 18, 18, 12, 4, -25],
+  [-25, 6, 18, 24, 24, 18, 6, -25],
+  [-25, 4, 18, 24, 24, 18, 4, -25],
+  [-25, 6, 14, 18, 18, 14, 6, -25],
+  [-35, -18, 0, 6, 6, 0, -18, -35],
+  [-45, -35, -25, -25, -25, -25, -35, -45],
+];
+
+const BISHOP_PST = [
+  [-20, -10, -10, -10, -10, -10, -10, -20],
+  [-10, 4, 0, 0, 0, 0, 4, -10],
+  [-10, 8, 10, 12, 12, 10, 8, -10],
+  [-10, 4, 12, 14, 14, 12, 4, -10],
+  [-10, 6, 10, 14, 14, 10, 6, -10],
+  [-10, 10, 10, 10, 10, 10, 10, -10],
+  [-10, 6, 0, 0, 0, 0, 6, -10],
+  [-20, -10, -10, -10, -10, -10, -10, -20],
+];
+
+const ROOK_PST = [
+  [0, 0, 2, 6, 6, 2, 0, 0],
+  [6, 12, 12, 12, 12, 12, 12, 6],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [-4, 0, 0, 0, 0, 0, 0, -4],
+  [0, 0, 4, 8, 8, 4, 0, 0],
+];
+
+function quickBoardHash(board: Board, turn: Color): string {
+  return (
+    turn +
+    ':' +
+    board
+      .map((row) => row.map((p) => (p ? `${p.color}${p.type}` : '.')).join(''))
+      .join('/')
+  );
+}
+
+function getPieceCounts(board: Board, color: Color): Record<PieceType, number> {
+  const counts: Record<PieceType, number> = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (p && p.color === color) counts[p.type] += 1;
+    }
+  }
+  return counts;
+}
+
+function getMaterialScore(board: Board, perspective: Color): number {
+  let score = 0;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (!p || p.type === 'k') continue;
+      const pr = p.color === 'w' ? r : 7 - r;
+      let pst = 0;
+      if (p.type === 'p') pst = PAWN_PST[pr][c];
+      else if (p.type === 'n') pst = KNIGHT_PST[pr][c];
+      else if (p.type === 'b') pst = BISHOP_PST[pr][c];
+      else if (p.type === 'r') pst = ROOK_PST[pr][c];
+      const val = PIECE_VALUE[p.type] + pst;
+      score += p.color === perspective ? val : -val;
+    }
+  }
+  return score;
+}
+
+function getTotalBuffValue(state: GameState, color: Color): number {
+  return state.buffs[color].reduce((sum, b) => sum + (BUFF_PRIORITY[b.defId] ?? 30), 0);
+}
+
+function hasAdvancedPawn(board: Board, color: Color): boolean {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (!p || p.color !== color || p.type !== 'p') continue;
+      if ((color === 'w' && r <= 2) || (color === 'b' && r >= 5)) return true;
+    }
+  }
+  return false;
+}
+
+// Context-aware buff scoring based on actual board material, phase, and King status
+function getBuffScore(id: BuffId, state?: GameState, color?: Color): number {
+  const base = BUFF_PRIORITY[id] ?? 30;
+  if (!state || !color) return base;
+
+  const enemy = opposite(color);
+  const my = getPieceCounts(state.board, color);
+  const opp = getPieceCounts(state.board, enemy);
+  const iLostKing = state.kingCaptured[color];
+  const oppLostKing = state.kingCaptured[enemy];
+  const matDiff = getMaterialScore(state.board, color);
+
+  let bonus = 0;
+
+  // Piece-availability scaling so bot never picks dead buffs
+  if (id === 'queen_immortal' || id === 'queen_frenzy' || id === 'queen_blink') {
+    if (my.q === 0) bonus -= 70;
+    else if (id === 'queen_immortal' && matDiff < 200) bonus += 15;
+  }
+  if (
+    id === 'rook_armor' ||
+    id === 'rook_rampage' ||
+    id === 'rook_pierce' ||
+    id === 'rook_snipe' ||
+    id === 'rook_castle_any' ||
+    id === 'rook_nudge'
+  ) {
+    if (my.r === 0) bonus -= 60;
+    else if (id === 'rook_snipe' && my.r < 2) bonus -= 55;
+    else if (my.r >= 2) bonus += 8;
+  }
+  if (id === 'bishop_pierce' || id === 'bishop_shadow' || id === 'bishop_step') {
+    if (my.b === 0) bonus -= 50;
+    else if (my.b >= 2) bonus += 6;
+  }
+  if (id === 'knight_double_jump' || id === 'knight_aura' || id === 'knight_step') {
+    if (my.n === 0) bonus -= 50;
+    else if (my.n >= 2) bonus += 6;
+  }
+  if (
+    id === 'pawn_sprint' ||
+    id === 'pawn_guard' ||
+    id === 'pawn_rally' ||
+    id === 'pawn_armor' ||
+    id === 'pawn_forward_capture' ||
+    id === 'pawn_double_step' ||
+    id === 'pawn_retreat' ||
+    id === 'pawn_sidestep' ||
+    id === 'pawn_diagonal_step'
+  ) {
+    if (my.p === 0) bonus -= 55;
+    else if (my.p <= 2) bonus -= 22;
+    else if (my.p >= 5) bonus += 8;
+  }
+  if (id === 'pawn_revive') {
+    if (my.p <= 2) bonus += 24;
+    else if (my.p >= 6) bonus -= 18;
+  }
+  if (id === 'instant_promote') {
+    if (my.p >= 3 && my.q === 0) bonus += 28;
+    else if (my.p < 3) bonus -= 45;
+  }
+  if (id === 'pawn_promote_early') {
+    if (hasAdvancedPawn(state.board, color)) bonus += 25;
+    else if (my.p <= 1) bonus -= 35;
+  }
+
+  // Target-availability scaling for offensive removal buffs
+  if (id === 'meteor_strike' || id === 'void_banish' || id === 'freeze_enemy') {
+    if (opp.q >= 1 || opp.r >= 1) bonus += 16;
+    if (countPieces(state.board, enemy) <= 2) bonus -= 30;
+  }
+
+  // Variant phase adaptation
+  if (oppLostKing) {
+    // Enemy has 15 moves to checkmate us for a draw -> favor defense, stall, & removal
+    if (
+      id === 'pawn_guard' ||
+      id === 'rook_armor' ||
+      id === 'freeze_enemy' ||
+      id === 'king_sidestep' ||
+      id === 'queen_immortal' ||
+      id === 'void_banish' ||
+      id === 'meteor_strike' ||
+      id === 'celestial_judgment'
+    ) {
+      bonus += 20;
+    }
+  } else if (iLostKing) {
+    // We lost our King -> 15 moves to force checkmate for a draw -> favor aggression & mobility
+    if (
+      id === 'double_turn' ||
+      id === 'meteor_strike' ||
+      id === 'void_banish' ||
+      id === 'rook_rampage' ||
+      id === 'knight_double_jump' ||
+      id === 'pawn_sprint' ||
+      id === 'celestial_judgment' ||
+      id === 'queen_frenzy'
+    ) {
+      bonus += 22;
+    }
+    if (id === 'pawn_guard' || id === 'king_sidestep' || id === 'rook_castle_any') {
+      bonus -= 50; // Useless without our own King!
+    }
+  }
+
+  // Don't pick king-only buffs when we already have no need or are way ahead
+  if (id === 'king_sidestep' && my.k === 0) bonus -= 80;
+  if (id === 'double_turn' && state.fullMoveNumber >= 10) bonus += 10;
+
+  return base + bonus;
 }
 
 export function chooseBotBuffDraftAction(
@@ -159,7 +369,7 @@ export function chooseBotBuffDraftAction(
   const resolveReplace = (s: GameState): GameState => {
     const d = s.pendingBuffDraft;
     if (!d || !d.selectedNewBuff) return s;
-    const newScore = getBuffScore(d.selectedNewBuff.id);
+    const newScore = getBuffScore(d.selectedNewBuff.id, s, d.color);
     const sameTier = s.buffs[d.color].filter(
       (b) => BUFF_CATALOG[b.defId].tier === d.tier
     );
@@ -168,13 +378,13 @@ export function chooseBotBuffDraftAction(
     }
     let weakest = sameTier[0];
     for (const b of sameTier) {
-      if (getBuffScore(b.defId) < getBuffScore(weakest.defId)) {
+      if (getBuffScore(b.defId, s, d.color) < getBuffScore(weakest.defId, s, d.color)) {
         weakest = b;
       }
     }
     return replaceBuffFromDraft(
       s,
-      newScore > getBuffScore(weakest.defId) ? weakest.instanceId : null
+      newScore > getBuffScore(weakest.defId, s, d.color) ? weakest.instanceId : null
     );
   };
 
@@ -192,18 +402,18 @@ export function chooseBotBuffDraftAction(
     return rejectBuffDraft(state);
   }
 
-  const sorted = [...choices].sort((a, b) => getBuffScore(b.id) - getBuffScore(a.id));
+  const sorted = [...choices].sort(
+    (a, b) => getBuffScore(b.id, state, draft.color) - getBuffScore(a.id, state, draft.color)
+  );
   const chosen =
     params.isEasy && choices.length > 1 && Math.random() < 0.45
       ? choices[Math.floor(Math.random() * choices.length)]
       : sorted[0];
 
   let next = selectBuffFromDraft(state, chosen);
-  // If tier was full, immediately complete the replace step in the same action
   if (next.pendingBuffDraft?.selectedNewBuff) {
     next = resolveReplace(next);
   }
-  // Absolute safety guard: never leave bot stuck on the exact same draft
   if (next.pendingBuffDraft === state.pendingBuffDraft) {
     next = rejectBuffDraft(state);
   }
@@ -226,7 +436,8 @@ function findEnemyPieces(state: GameState, enemy: Color): { pos: Pos; value: num
 
 function tryChooseActiveBuff(
   state: GameState,
-  params: EloParams
+  params: EloParams,
+  legalMoves: Move[]
 ): BotTurnAction | null {
   if (Math.random() > params.skillUseChance) return null;
 
@@ -235,10 +446,13 @@ function tryChooseActiveBuff(
   const myBuffs = state.buffs[color];
   if (myBuffs.length === 0) return null;
 
+  const inCheck = state.inCheck[color];
+  const kingLost = state.kingCaptured[color];
   const enemyPiecesNonKing = findEnemyPieces(state, enemy).filter(
     (e) => e.type !== 'k' && !(state.board[e.pos.r][e.pos.c]?.frozenForTurns)
   );
-  const minTargetVal = params.isHard ? 32 : 50;
+  const enemyTargetsNoQueen = enemyPiecesNonKing.filter((e) => e.type !== 'q');
+  const minTargetVal = params.isHard ? 320 : 500;
 
   // 1. Free buff: pawn_sprint (doesn't cost turn!)
   const sprint = myBuffs.find((b) => b.defId === 'pawn_sprint');
@@ -268,27 +482,53 @@ function tryChooseActiveBuff(
     }
   }
 
-  // 2. meteor_strike: snipe enemy Queen / Rook / high-value piece
-  const meteor = myBuffs.find((b) => b.defId === 'meteor_strike');
-  if (meteor && enemyPiecesNonKing.length > 0) {
-    const bestTarget = enemyPiecesNonKing[0];
-    if (bestTarget.value >= minTargetVal) {
-      const next = executeSnipeOrMeteor(state, meteor.instanceId, 'meteor_strike', bestTarget.pos);
-      return { kind: 'buff', nextState: next, label: 'Thiên Thạch' };
+  // 2. Free buff: double_turn (arm extra turn when tactically worthwhile)
+  const dbl = myBuffs.find((b) => b.defId === 'double_turn');
+  if (dbl && !state.extraTurnPending && (state.fullMoveNumber >= 4 || kingLost)) {
+    const hasStrongCapture = legalMoves.some(
+      (m) => m.captured && (m.captured.type === 'k' || PIECE_VALUE[m.captured.type] >= 320)
+    );
+    if (hasStrongCapture || kingLost || (params.isHard && state.inCheck[color])) {
+      const next = activateFreeBuff(state, dbl.instanceId, 'double_turn');
+      if (next !== state) {
+        return { kind: 'buff', nextState: next, label: 'Nhân Đôi Lượt Đi' };
+      }
     }
   }
 
-  // 3. void_banish: banish top 1-2 enemy pieces
-  const voidBuff = myBuffs.find((b) => b.defId === 'void_banish');
-  if (voidBuff && enemyPiecesNonKing.length > 0 && enemyPiecesNonKing[0].value >= 50) {
-    const targets = enemyPiecesNonKing.slice(0, 2).map((e) => e.pos);
-    const next = executeVoidBanish(state, voidBuff.instanceId, targets);
-    return { kind: 'buff', nextState: next, label: 'Phong Ấn Hư Không' };
+  // If our King is in check, only use a turn-costing skill if it actually resolves the check!
+  const resolvesCheck = (next: GameState) => !inCheck || !next.inCheck[color];
+
+  // If there's an immediate safe piece win (e.g. free Queen) don't waste a turn on a minor skill
+  const hasFreeQueenCapture = legalMoves.some(
+    (m) => m.captured && m.captured.type === 'q' && m.piece.type !== 'q'
+  );
+
+  // 3. meteor_strike: snipe enemy Rook / high-value piece (non-King, non-Queen per UI rules)
+  const meteor = myBuffs.find((b) => b.defId === 'meteor_strike');
+  if (meteor && enemyTargetsNoQueen.length > 0 && !hasFreeQueenCapture) {
+    const bestTarget = enemyTargetsNoQueen[0];
+    if (bestTarget.value >= minTargetVal) {
+      const next = executeSnipeOrMeteor(state, meteor.instanceId, 'meteor_strike', bestTarget.pos);
+      if (resolvesCheck(next)) {
+        return { kind: 'buff', nextState: next, label: 'Thiên Thạch' };
+      }
+    }
   }
 
-  // 4. rook_snipe: connected back-rank rooks sniping enemy piece
+  // 4. void_banish: banish top 1-2 enemy pieces (non-King, non-Queen per UI rules)
+  const voidBuff = myBuffs.find((b) => b.defId === 'void_banish');
+  if (voidBuff && enemyTargetsNoQueen.length > 0 && !hasFreeQueenCapture && enemyTargetsNoQueen[0].value >= 335) {
+    const targets = enemyTargetsNoQueen.slice(0, 2).map((e) => e.pos);
+    const next = executeVoidBanish(state, voidBuff.instanceId, targets);
+    if (resolvesCheck(next)) {
+      return { kind: 'buff', nextState: next, label: 'Phong Ấn Hư Không' };
+    }
+  }
+
+  // 5. rook_snipe: connected back-rank rooks sniping enemy piece
   const snipe = myBuffs.find((b) => b.defId === 'rook_snipe');
-  if (snipe) {
+  if (snipe && !hasFreeQueenCapture) {
     const targets = getRookSnipeTargets(state.board, color);
     if (targets.length > 0) {
       targets.sort((a, b) => {
@@ -298,16 +538,18 @@ function tryChooseActiveBuff(
       });
       const best = targets[0];
       const bp = state.board[best.r][best.c];
-      if (bp && PIECE_VALUE[bp.type] >= (params.isHard ? 10 : 32)) {
+      if (bp && PIECE_VALUE[bp.type] >= (params.isHard ? 100 : 320)) {
         const next = executeSnipeOrMeteor(state, snipe.instanceId, 'rook_snipe', best);
-        return { kind: 'buff', nextState: next, label: 'Pháo Đài Bắn Tỉa' };
+        if (resolvesCheck(next)) {
+          return { kind: 'buff', nextState: next, label: 'Pháo Đài Bắn Tỉa' };
+        }
       }
     }
   }
 
-  // 5. rook_rampage: destroy enemy piece in straight line without moving rook
+  // 6. rook_rampage: destroy enemy piece in straight line without moving rook
   const rampage = myBuffs.find((b) => b.defId === 'rook_rampage');
-  if (rampage) {
+  if (rampage && !hasFreeQueenCapture) {
     let bestPair: { rook: Pos; target: Pos; value: number } | null = null;
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -317,7 +559,7 @@ function tryChooseActiveBuff(
           for (const t of ts) {
             const tp = state.board[t.r][t.c];
             const val = tp ? PIECE_VALUE[tp.type] : 0;
-            if (val >= 32 && (!bestPair || val > bestPair.value)) {
+            if (val >= 320 && (!bestPair || val > bestPair.value)) {
               bestPair = { rook: { r, c }, target: t, value: val };
             }
           }
@@ -326,28 +568,23 @@ function tryChooseActiveBuff(
     }
     if (bestPair) {
       const next = executeRookRampage(state, rampage.instanceId, bestPair.rook, bestPair.target);
-      return { kind: 'buff', nextState: next, label: 'Xe Càn Quét' };
-    }
-  }
-
-  // 6. freeze_enemy: freeze enemy Queen/Rook if available
-  const freeze = myBuffs.find((b) => b.defId === 'freeze_enemy');
-  if (freeze && enemyPiecesNonKing.length > 0 && enemyPiecesNonKing[0].value >= 50) {
-    const next = executeFreezeEnemy(state, freeze.instanceId, enemyPiecesNonKing[0].pos);
-    return { kind: 'buff', nextState: next, label: 'Đóng Băng' };
-  }
-
-  // 7. double_turn: arm extra turn when we have pieces & not already pending
-  const dbl = myBuffs.find((b) => b.defId === 'double_turn');
-  if (dbl && !state.extraTurnPending && state.fullMoveNumber >= 4) {
-    const hasCapture = getLegalMovesForGame(state).some((m) => !!m.captured);
-    if (hasCapture || params.isHard) {
-      const next = activateFreeBuff(state, dbl.instanceId, 'double_turn');
-      if (next !== state) {
-        return { kind: 'buff', nextState: next, label: 'Nhân Đôi Lượt Đi' };
+      if (resolvesCheck(next)) {
+        return { kind: 'buff', nextState: next, label: 'Xe Càn Quét' };
       }
     }
   }
+
+  // 7. freeze_enemy: freeze enemy Queen/Rook if available
+  const freeze = myBuffs.find((b) => b.defId === 'freeze_enemy');
+  if (freeze && enemyPiecesNonKing.length > 0 && !hasFreeQueenCapture && enemyPiecesNonKing[0].value >= 500) {
+    const next = executeFreezeEnemy(state, freeze.instanceId, enemyPiecesNonKing[0].pos);
+    if (resolvesCheck(next)) {
+      return { kind: 'buff', nextState: next, label: 'Đóng Băng' };
+    }
+  }
+
+  // Don't waste turn on minor active buffs when currently in check
+  if (inCheck) return null;
 
   // 8. pawn_forward_capture: capture a piece directly in front of a pawn
   const pfc = myBuffs.find((b) => b.defId === 'pawn_forward_capture');
@@ -370,7 +607,7 @@ function tryChooseActiveBuff(
         }
       }
     }
-    if (bestCap && bestCap.value >= 10) {
+    if (bestCap && bestCap.value >= 320) {
       const next = executePawnForwardCapture(state, pfc.instanceId, bestCap.from, bestCap.to);
       return { kind: 'buff', nextState: next, label: 'Tốt Xung Phong' };
     }
@@ -389,7 +626,7 @@ function tryChooseActiveBuff(
             const tp = state.board[mid.r][mid.c];
             if (!tp || tp.color !== enemy) continue;
             const val = PIECE_VALUE[tp.type];
-            if (val < 32) continue;
+            if (val < 320) continue;
             const ends = getKnightJumpTargets(state.board, mid, color, true, { r, c });
             if (ends.length > 0 && (!bestJump || val > bestJump.value)) {
               bestJump = { from: { r, c }, mid, to: ends[0], value: val };
@@ -412,11 +649,11 @@ function tryChooseActiveBuff(
 
   // 10. celestial_judgment: sanctify an empty square near enemy king
   const celestial = myBuffs.find((b) => b.defId === 'celestial_judgment');
-  if (celestial && Math.random() < 0.35) {
+  if (celestial && !hasFreeQueenCapture && Math.random() < (kingLost ? 0.55 : 0.35)) {
     const enemyKing = findKing(state.board, enemy);
     const candidates: Pos[] = [];
-    for (let r = 2; r <= 5; r++) {
-      for (let c = 2; c <= 5; c++) {
+    for (let r = 1; r <= 6; r++) {
+      for (let c = 1; c <= 6; c++) {
         if (!state.board[r][c]) candidates.push({ r, c });
       }
     }
@@ -436,7 +673,7 @@ function tryChooseActiveBuff(
 
   // 11. pawn_revive: if low on pawns, revive one on own start row
   const revive = myBuffs.find((b) => b.defId === 'pawn_revive');
-  if (revive) {
+  if (revive && !hasFreeQueenCapture) {
     let pawnCount = 0;
     const startRow = color === 'w' ? 6 : 1;
     const emptySpots: Pos[] = [];
@@ -447,16 +684,16 @@ function tryChooseActiveBuff(
         if (r === startRow && !p) emptySpots.push({ r, c });
       }
     }
-    if (pawnCount <= 4 && emptySpots.length > 0 && Math.random() < 0.4) {
+    if (pawnCount <= 3 && emptySpots.length > 0 && Math.random() < 0.45) {
       const spot = emptySpots[Math.floor(Math.random() * emptySpots.length)];
       const next = executePawnRevive(state, revive.instanceId, spot);
       return { kind: 'buff', nextState: next, label: 'Hồi Sinh Tốt' };
     }
   }
 
-  // 12. pawn_retreat: assign retreat to an advanced pawn
+  // 12. pawn_retreat: assign retreat to an advanced pawn (free / doesn't cost turn)
   const retreat = myBuffs.find((b) => b.defId === 'pawn_retreat');
-  if (retreat && state.fullMoveNumber >= 6 && Math.random() < 0.3) {
+  if (retreat && state.fullMoveNumber >= 6) {
     const candidates: Pos[] = [];
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -479,92 +716,220 @@ function tryChooseActiveBuff(
   return null;
 }
 
+/**
+ * Evaluate a finished-ply GameState from `botColor`'s perspective using variant rules:
+ * - Material + PST
+ * - Real buff-stripping value when capturing enemy King
+ * - Strong penalty for losing our own Queen or high material to take the King
+ * - Anti-check-loop & repetition penalty when bot still has its King
+ * - Aggressive checkmate / King-hunt bonus when bot has lost its King (15-move draw goal)
+ */
+function evaluateStateForBot(
+  state: GameState,
+  botColor: Color,
+  prevState?: GameState
+): number {
+  const enemy = opposite(botColor);
+
+  if (state.status === 'finished') {
+    if (state.result?.winner === botColor) return 100000;
+    if (state.result?.winner === enemy) return -100000;
+    // Draw: great if we already lost our King, undesirable if we are winning in material
+    if (state.kingCaptured[botColor]) return 8000;
+    const mat = getMaterialScore(state.board, botColor);
+    return mat > 150 ? -2500 : mat < -150 ? 2500 : 0;
+  }
+
+  let score = getMaterialScore(state.board, botColor);
+
+  const botKingLost = state.kingCaptured[botColor];
+  const oppKingLost = state.kingCaptured[enemy];
+
+  // Buff value difference (captures stripped buffs when King is taken!)
+  const myBuffVal = getTotalBuffValue(state, botColor);
+  const oppBuffVal = getTotalBuffValue(state, enemy);
+  score += (myBuffVal - oppBuffVal) * 1.4;
+
+  // King-capture strategic evaluation (not blindly infinite!)
+  if (oppKingLost) {
+    const oppMovesUsed = state.kingLostMoves?.[enemy] ?? 0;
+    const matDiff = getMaterialScore(state.board, botColor);
+    // Stripping the enemy King is good when we keep a material lead or neutralize dangerous buffs,
+    // and gets better as the opponent's 15-move timer runs out.
+    score += 220 + oppMovesUsed * 20;
+    // If we just gave up a huge chunk of material to capture the King, matDiff already penalizes it!
+    // Also add slight caution if we are down in material and still have our King (opponent can hunt us freely).
+    if (matDiff < -200) {
+      score -= 180;
+    }
+    // Penalty if we are right next to being checkmated / in check by a kingless enemy
+    if (state.inCheck[botColor]) {
+      score -= 160;
+    }
+    if (state.isCheckmateIgnoreKing && state.turn === botColor) {
+      score -= 900;
+    }
+  }
+
+  if (botKingLost) {
+    const myMovesUsed = state.kingLostMoves?.[botColor] ?? 0;
+    score -= 350 + myMovesUsed * 25;
+    // When we lost our King, forcing check / checkmate within 15 moves is our top tactical objective!
+    if (state.inCheck[enemy]) score += 180;
+    if (state.isCheckmateIgnoreKing && state.turn === enemy) score += 9000;
+
+    // Encourage moving closer to the enemy King
+    const enemyKing = findKing(state.board, enemy);
+    if (enemyKing && state.lastMove) {
+      const movedFrom = state.lastMove.from;
+      const movedTo = state.lastMove.to;
+      const dBefore = Math.abs(movedFrom.r - enemyKing.r) + Math.abs(movedFrom.c - enemyKing.c);
+      const dAfter = Math.abs(movedTo.r - enemyKing.r) + Math.abs(movedTo.c - enemyKing.c);
+      score += (dBefore - dAfter) * 28;
+    }
+  } else {
+    // Normal phase (bot still has its King):
+    // Do NOT obsess over checking the opponent if it doesn't improve position!
+    if (state.inCheck[enemy]) {
+      // Only a tiny bonus — material/tactics come first
+      score += 12;
+    }
+    if (state.inCheck[botColor]) {
+      score -= 40;
+    }
+    // Avoid check/position repetition loops when we still have our King
+    if (prevState) {
+      const hash = quickBoardHash(state.board, state.turn);
+      const seenCount = prevState.positionCounts[hash] ?? 0;
+      if (seenCount >= 1) {
+        score -= 180 * seenCount;
+      }
+    }
+  }
+
+  return score;
+}
+
+function quickMoveOrderScore(move: Move, color: Color): number {
+  let s = 0;
+  if (move.captured) {
+    s += move.captured.type === 'k' ? 600 : PIECE_VALUE[move.captured.type] * 2 - PIECE_VALUE[move.piece.type] * 0.25;
+  }
+  const promoRow = color === 'w' ? 0 : 7;
+  if (move.piece.type === 'p' && move.to.r === promoRow) s += 850;
+  return s;
+}
+
+/**
+ * Score a candidate move for `botColor` using 2-ply tactical lookahead:
+ * Bot move -> Opponent's strongest legal reply (including recapturing Queen/King!)
+ * Automatically handles:
+ * - Avoiding Queen sacrifices when capturing the enemy King
+ * - Skipping fake checks that hang material or loop
+ * - All variant buffs (rook_armor, pawn_guard, queen_immortal, kingless 15-move rule)
+ */
+function scoreCandidateMove(
+  state: GameState,
+  move: Move,
+  promotion: PieceType | undefined,
+  botColor: Color,
+  depth2Limit: number
+): number {
+  const after = executeMove(state, move, promotion);
+  if (after.status === 'finished') {
+    return evaluateStateForBot(after, botColor, state);
+  }
+
+  const nextToMove = after.turn;
+  const enemyReplies = getLegalMovesForGame(after);
+  if (enemyReplies.length === 0) {
+    return evaluateStateForBot(after, botColor, state);
+  }
+
+  // Handle extraTurn (double_turn / queen_frenzy) where it's still our turn
+  if (nextToMove === botColor) {
+    const ordered = [...enemyReplies].sort(
+      (a, b) => quickMoveOrderScore(b, botColor) - quickMoveOrderScore(a, botColor)
+    );
+    let best = -Infinity;
+    for (const m2 of ordered.slice(0, Math.min(12, ordered.length))) {
+      const promoRow = botColor === 'w' ? 0 : 7;
+      const p2: PieceType | undefined = m2.piece.type === 'p' && m2.to.r === promoRow ? 'q' : undefined;
+      const s = evaluateStateForBot(executeMove(after, m2, p2), botColor, state);
+      if (s > best) best = s;
+    }
+    return best;
+  }
+
+  // Opponent's reply (assume opponent plays their strongest move against us!)
+  const orderedReplies = [...enemyReplies].sort(
+    (a, b) => quickMoveOrderScore(b, nextToMove) - quickMoveOrderScore(a, nextToMove)
+  );
+  // Always inspect all captures/promotions + top positional replies up to depth2Limit
+  const criticalReplies = orderedReplies.filter((m) => !!m.captured || m.piece.type === 'p' && (m.to.r === 0 || m.to.r === 7));
+  const repliesToCheck =
+    criticalReplies.length >= depth2Limit
+      ? criticalReplies.slice(0, depth2Limit + 6)
+      : [
+          ...criticalReplies,
+          ...orderedReplies.filter((m) => !m.captured).slice(0, Math.max(4, depth2Limit - criticalReplies.length)),
+        ];
+
+  let worstForBot = Infinity;
+  for (const em of repliesToCheck) {
+    const ePromoRow = nextToMove === 'w' ? 0 : 7;
+    const ePromo: PieceType | undefined = em.piece.type === 'p' && em.to.r === ePromoRow ? 'q' : undefined;
+    const afterReply = executeMove(after, em, ePromo);
+    const val = evaluateStateForBot(afterReply, botColor, state);
+    if (val < worstForBot) {
+      worstForBot = val;
+    }
+  }
+
+  // Small tie-breaker favoring immediate King-capture if everything else is equal & safe
+  const immediateVal = evaluateStateForBot(after, botColor, state);
+  return worstForBot * 0.85 + immediateVal * 0.15;
+}
+
 function chooseFallbackMove(
   state: GameState,
   legalMoves: Move[],
   params: EloParams
-): { move: Move; promotion?: PieceType } {
+): { move: Move; promotion?: PieceType; score: number } {
   const color = state.turn;
-  const enemy = opposite(color);
-  const kingLost = state.kingCaptured[color];
-  const enemyKing = findKing(state.board, enemy);
+  const promoRow = color === 'w' ? 0 : 7;
+
+  const ordered = [...legalMoves].sort(
+    (a, b) => quickMoveOrderScore(b, color) - quickMoveOrderScore(a, color)
+  );
+  // Evaluate more candidates on higher Elo
+  const maxCandidates = params.isHard ? 28 : params.isEasy ? 14 : 20;
+  const depth2Limit = params.isHard ? 16 : params.isEasy ? 8 : 12;
+  const candidates = ordered.slice(0, Math.min(ordered.length, maxCandidates));
 
   let bestScore = -Infinity;
-  let bestChoices: { move: Move; promotion?: PieceType }[] = [];
+  let bestChoices: { move: Move; promotion?: PieceType; score: number }[] = [];
 
-  for (const move of legalMoves) {
-    let score = 0;
-
-    // Immediate King capture!
-    if (move.captured?.type === 'k') {
-      return { move, promotion: undefined };
-    }
-
-    // Material capture bonus
-    if (move.captured) {
-      score += PIECE_VALUE[move.captured.type] * 1.4;
-      // Reward winning trades slightly more
-      score -= PIECE_VALUE[move.piece.type] * 0.1;
-    }
-
-    // Promotion bonus
-    const promoRow = color === 'w' ? 0 : 7;
+  for (const move of candidates) {
     const isPromo = move.piece.type === 'p' && move.to.r === promoRow;
-    if (isPromo) score += 80;
-
-    // Center control / development
-    const centerDist = Math.abs(move.to.r - 3.5) + Math.abs(move.to.c - 3.5);
-    score += (7 - centerDist) * 0.4;
-
-    // Advance pawns
-    if (move.piece.type === 'p') {
-      score += (color === 'w' ? 6 - move.to.r : move.to.r - 1) * 0.6;
-    }
-
-    // Distance to enemy king (especially useful when we already lost our King!)
-    if (enemyKing && kingLost) {
-      const dBefore = Math.abs(move.from.r - enemyKing.r) + Math.abs(move.from.c - enemyKing.c);
-      const dAfter = Math.abs(move.to.r - enemyKing.r) + Math.abs(move.to.c - enemyKing.c);
-      score += (dBefore - dAfter) * 2.5;
-    }
-
-    // Simple 1-ply safety / check check (only evaluate when manageable)
-    if (legalMoves.length <= 45 || move.captured || isPromo) {
-      const promoType: PieceType | undefined = isPromo ? 'q' : undefined;
-      const after = executeMove(state, move, promoType);
-      if (after.status === 'finished') {
-        if (after.result?.winner === color) score += 5000;
-        else if (after.result?.winner === 'draw') score += kingLost ? 500 : -20;
-      }
-      if (after.inCheck[enemy]) {
-        score += kingLost ? 30 : 8;
-      }
-      // Penalize hanging our piece to an immediate enemy recapture
-      const enemyReplies = getLegalMovesForGame(after);
-      let maxLoss = 0;
-      for (const em of enemyReplies) {
-        if (em.captured && em.captured.color === color) {
-          const val = PIECE_VALUE[em.captured.type];
-          if (val > maxLoss) maxLoss = val;
-        }
-      }
-      score -= maxLoss * 0.85;
-    }
+    const promotion: PieceType | undefined = isPromo ? 'q' : undefined;
+    let score = scoreCandidateMove(state, move, promotion, color, depth2Limit);
 
     if (params.noise > 0) {
-      score += (Math.random() * 2 - 1) * params.noise;
+      score += (Math.random() * 2 - 1) * (params.noise * 6);
     }
 
-    if (score > bestScore + 0.01) {
+    if (score > bestScore + 1) {
       bestScore = score;
-      bestChoices = [{ move, promotion: isPromo ? 'q' : undefined }];
-    } else if (Math.abs(score - bestScore) <= 0.01) {
-      bestChoices.push({ move, promotion: isPromo ? 'q' : undefined });
+      bestChoices = [{ move, promotion, score }];
+    } else if (Math.abs(score - bestScore) <= 1) {
+      bestChoices.push({ move, promotion, score });
     }
   }
 
   return bestChoices[Math.floor(Math.random() * bestChoices.length)] ?? {
     move: legalMoves[0],
+    score: 0,
   };
 }
 
@@ -576,15 +941,19 @@ export async function computeBotTurn(
     return { kind: 'none' };
   }
   const params = getEloParams(elo);
-
-  // 1. Check lightweight Buff/Skill AI first
-  const buffAction = tryChooseActiveBuff(state, params);
-  if (buffAction) return buffAction;
-
+  const color = state.turn;
   const legalMoves = getLegalMovesForGame(state);
   if (legalMoves.length === 0) return { kind: 'none' };
 
-  // 2. Try Stockfish WASM if both Kings are on the board
+  // 1. Check context-aware Buff/Skill AI
+  const buffAction = tryChooseActiveBuff(state, params, legalMoves);
+  if (buffAction) return buffAction;
+
+  const kingCaptureMoves = legalMoves.filter((m) => m.captured?.type === 'k');
+  const promoRow = color === 'w' ? 0 : 7;
+
+  // 2. If Stockfish FEN is legal (both Kings alive & opponent King NOT currently in check),
+  //    get top MultiPV tactical candidates from Stockfish.
   const fen = stateToFen(state);
   if (fen) {
     const uciMoves = await stockfishClient.getBestMoves(fen, {
@@ -594,6 +963,7 @@ export async function computeBotTurn(
       multiPv: 4,
     });
 
+    const sfCandidates: { move: Move; promotion?: PieceType }[] = [];
     for (const uci of uciMoves) {
       const coords = uciToMoveCoords(uci);
       if (!coords) continue;
@@ -605,19 +975,71 @@ export async function computeBotTurn(
           m.to.c === coords.to.c
       );
       if (match) {
-        const promoRow = state.turn === 'w' ? 0 : 7;
         const needsPromo = match.piece.type === 'p' && match.to.r === promoRow;
-        return {
-          kind: 'move',
+        sfCandidates.push({
           move: match,
           promotion: needsPromo ? coords.promo ?? 'q' : undefined,
+        });
+      }
+    }
+
+    if (sfCandidates.length > 0) {
+      // Compare Stockfish's best candidates against any King-capture move OR repetition risk
+      // using our variant-aware tactical scorer!
+      const candidatesToCompare: { move: Move; promotion?: PieceType; source: 'stockfish' | 'fallback' }[] =
+        sfCandidates.map((c) => ({ ...c, source: 'stockfish' as const }));
+
+      for (const km of kingCaptureMoves) {
+        const already = candidatesToCompare.some(
+          (c) =>
+            c.move.from.r === km.from.r &&
+            c.move.from.c === km.from.c &&
+            c.move.to.r === km.to.r &&
+            c.move.to.c === km.to.c
+        );
+        if (!already) {
+          candidatesToCompare.push({ move: km, source: 'fallback' });
+        }
+      }
+
+      // Fast path: if no King capture available and top Stockfish move doesn't repeat a position
+      // or get flagged by buff defenses, trust Stockfish's deep search directly.
+      const topSf = sfCandidates[0];
+      const topSfAfter = executeMove(state, topSf.move, topSf.promotion);
+      const topSfRepeats = (state.positionCounts[quickBoardHash(topSfAfter.board, topSfAfter.turn)] ?? 0) >= 1;
+
+      if (kingCaptureMoves.length === 0 && !topSfRepeats) {
+        return {
+          kind: 'move',
+          move: topSf.move,
+          promotion: topSf.promotion,
           source: 'stockfish',
         };
       }
+
+      // Re-rank all candidates with variant-aware tactical lookahead
+      const depth2Limit = params.isHard ? 14 : 10;
+      let bestChoice = candidatesToCompare[0];
+      let bestScore = -Infinity;
+      for (const cand of candidatesToCompare) {
+        const s = scoreCandidateMove(state, cand.move, cand.promotion, color, depth2Limit);
+        if (s > bestScore) {
+          bestScore = s;
+          bestChoice = cand;
+        }
+      }
+
+      return {
+        kind: 'move',
+        move: bestChoice.move,
+        promotion: bestChoice.promotion,
+        source: bestChoice.source,
+      };
     }
   }
 
-  // 3. Fallback native JS evaluator (handles missing King & buff-illegal Stockfish moves)
+  // 3. Variant-aware 2-ply tactical evaluator
+  //    (handles missing King, opponent ignoring checkmate, King-capture trade-offs & buff-illegal moves)
   const fallback = chooseFallbackMove(state, legalMoves, params);
   return {
     kind: 'move',

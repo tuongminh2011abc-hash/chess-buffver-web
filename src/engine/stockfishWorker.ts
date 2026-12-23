@@ -1,4 +1,4 @@
-import { findKing } from './chessEngine';
+import { findKing, opposite } from './chessEngine';
 import type { GameState } from './types';
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
@@ -8,6 +8,11 @@ const FILES = 'abcdefgh';
 export function stateToFen(state: GameState): string | null {
   // Standard Stockfish crashes or refuses FENs missing either King
   if (!findKing(state.board, 'w') || !findKing(state.board, 'b')) {
+    return null;
+  }
+  // If the opponent's King is already in check on our turn (e.g. opponent ignored checkmate),
+  // standard Stockfish treats the FEN as illegal and may return invalid/empty moves.
+  if (state.inCheck[opposite(state.turn)]) {
     return null;
   }
 

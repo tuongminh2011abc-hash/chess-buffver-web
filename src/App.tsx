@@ -526,16 +526,17 @@ export function App() {
         const action = await computeBotTurn(game, botConfig.elo);
         if (cancelled) return;
         if (action.kind === 'buff') {
-          sound.buff();
           setGame(action.nextState);
           triggerToast(`🤖 Bot dùng skill: ${action.label}`);
+          if (action.nextState.status === 'finished') {
+            sound.gameOver();
+            setShowGameOverModal(true);
+          } else {
+            sound.buff();
+          }
         } else if (action.kind === 'move') {
           const next = executeMove(game, action.move, action.promotion);
-          setGame(next);
-          if (next.history.length > game.history.length) {
-            if (action.move.captured) sound.capture();
-            else sound.move();
-          }
+          applyGameTransition(next, !!action.move.captured, !!action.move.isCastle);
         }
       } finally {
         if (!cancelled) setBotThinking(false);
