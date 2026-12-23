@@ -15,6 +15,22 @@ import {
 import { PlayerBar, computeMaterialDiff } from './components/PlayerBar';
 import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
+import { AnalysisView } from './components/AnalysisView';
+import { AppSettingsModal } from './components/AppSettingsModal';
+import { MatchHistoryModal } from './components/MatchHistoryModal';
+import {
+  loadAppSettings,
+  saveAppSettings,
+  type AppSettings,
+} from './utils/settings';
+import {
+  clearMatchHistory,
+  createSavedMatchFromGame,
+  deleteMatchFromHistory,
+  loadMatchHistory,
+  saveMatchToHistory,
+  type SavedMatch,
+} from './utils/matchHistory';
 import { BUFF_CATALOG, STANDARD_GAME_SETTINGS } from './engine/buffs';
 import { stockfishClient } from './engine/stockfishWorker';
 import {
@@ -77,7 +93,24 @@ export function App() {
   const [sandboxTool, setSandboxTool] = useState<SandboxTool>('play');
   const [activeTab, setActiveTab] = useState<'play' | 'rules'>('play');
   const [viewIndex, setViewIndex] = useState<number | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
+  const [soundEnabled, setSoundEnabled] = useState(() => loadAppSettings().soundEnabled);
+  const [showAppSettingsModal, setShowAppSettingsModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() => loadMatchHistory());
+  const [analysisMode, setAnalysisMode] = useState(false);
+  const [reviewMatch, setReviewMatch] = useState<SavedMatch | null>(null);
+  const [premove, setPremove] = useState<{ from: Pos; to: Pos } | null>(null);
+  const matchSavedRef = useRef(false);
+
+  const updateAppSettings = (next: AppSettings) => {
+    setAppSettings(next);
+    saveAppSettings(next);
+    sound.enabled = next.soundEnabled;
+    setSoundEnabled(next.soundEnabled);
+    setSimplifiedMode(next.simplifiedMode);
+    if (!next.premoveEnabled) setPremove(null);
+  };
 
   const [selectedMinutes, setSelectedMinutes] = useState<number | null>(10);
   const [clocks, setClocks] = useState<{ w: number | null; b: number | null }>({
@@ -101,7 +134,7 @@ export function App() {
   };
 
   const [activeUltimateAnim, setActiveUltimateAnim] = useState<UltimateAnimEvent | null>(null);
-  const [simplifiedMode, setSimplifiedMode] = useState(false);
+  const [simplifiedMode, setSimplifiedMode] = useState(() => loadAppSettings().simplifiedMode);
   const lastSeenAnimIdRef = useRef<string | null>(null);
   const [botConfig, setBotConfig] = useState<BotConfig>({
     enabled: false,
@@ -127,6 +160,8 @@ export function App() {
     }
     botUsedBuffsRef.current.clear();
     botOutcomeRecordedRef.current = false;
+    matchSavedRef.current = false;
+    setPremove(null);
     stockfishClient.stop();
     setBotThinking(false);
     setSelectedMinutes(minutes);
@@ -485,6 +520,92 @@ export function App() {
     sandboxMode,
     game.status,
     game.pendingBuffDraft,
+  ]);
+
+  // Sync sound engine on mount
+  useEffect(() => {
+    sound.enabled = appSettings.soundEnabled;
+  }, [appSettings.soundEnabled]);
+
+  // Save finished games into compact Match History
+  useEffect(() => {
+    if (
+      sandboxMode ||
+      game.status !== 'finished' ||
+      !game.result ||
+      game.history.length === 0 ||
+      matchSavedRef.current
+    ) {
+      return;
+    }
+    matchSavedRef.current = true;
+    const isBot = botConfig.enabled && !onlineSession;
+    const whiteName = onlineSession
+      ? onlineSession.hostColor === 'w'
+        ? onlineSession.hostName
+        : onlineSession.guestName ?? 'Khách'
+      : isBot && botConfig.color === 'w'
+      ? `Bot ${botConfig.elo}`
+      : 'Trắng';
+    const blackName = onlineSession
+      ? onlineSession.hostColor === 'b'
+        ? onlineSession.hostName
+        : onlineSession.guestName ?? 'Khách'
+      : isBot && botConfig.color === 'b'
+      ? `Bot ${botConfig.elo}`
+      : 'Đen';
+    const saved = createSavedMatchFromGame(game, {
+      whiteName,
+      blackName,
+      isBotGame: isBot,
+      botElo: isBot ? botConfig.elo : undefined,
+      isOnline: !!onlineSession,
+    });
+    if (saved) {
+      setSavedMatches(saveMatchToHistory(saved));
+    }
+  }, [game, sandboxMode, onlineSession, botConfig]);
+
+  // Execute queued Premove automatically when player's turn arrives
+  const myPremoveColor: Color | null = useMemo(() => {
+    if (!appSettings.premoveEnabled || sandboxMode) return null;
+    if (onlineSession) return onlineSession.myColor;
+    if (botConfig.enabled) return opposite(botConfig.color);
+    return null;
+  }, [appSettings.premoveEnabled, sandboxMode, onlineSession, botConfig]);
+
+  useEffect(() => {
+    if (
+      !premove ||
+      !myPremoveColor ||
+      game.status !== 'playing' ||
+      game.turn !== myPremoveColor ||
+      game.pendingBuffDraft ||
+      game.pendingPromotion ||
+      activeUltimateAnim ||
+      viewIndex !== null ||
+      (onlineSession && onlineSession.status !== 'playing') ||
+      (!onlineSession && !matchStarted)
+    ) {
+      return;
+    }
+    const move = legalMoves.find(
+      (m) => posEq(m.from, premove.from) && posEq(m.to, premove.to)
+    );
+    setPremove(null);
+    if (move) {
+      const next = executeMove(game, move);
+      applyGameTransition(next, !!move.captured, !!move.isCastle);
+    }
+  }, [
+    premove,
+    myPremoveColor,
+    game,
+    legalMoves,
+    activeUltimateAnim,
+    viewIndex,
+    onlineSession,
+    matchStarted,
   ]);
 
   // Record bot buff outcomes when a match finishes (lightweight persistent learning)
@@ -927,9 +1048,55 @@ export function App() {
         return;
       }
       if (game.turn !== onlineSession.myColor) {
+        if (appSettings.premoveEnabled) {
+          if (selectedSquare) {
+            const p = game.board[selectedSquare.r]?.[selectedSquare.c];
+            if (p && p.color === onlineSession.myColor && !posEq(selectedSquare, pos)) {
+              setPremove({ from: selectedSquare, to: pos });
+              setSelectedSquare(null);
+              return;
+            }
+          }
+          const clicked = game.board[pos.r]?.[pos.c];
+          if (clicked && clicked.color === onlineSession.myColor) {
+            setSelectedSquare(pos);
+          } else {
+            setSelectedSquare(null);
+            setPremove(null);
+          }
+          return;
+        }
         triggerToast('⏳ Chưa tới lượt của bạn!');
         return;
       }
+    }
+    // Allow queuing a Premove against Bot when it is Bot's turn
+    if (
+      !onlineSession &&
+      !sandboxMode &&
+      botConfig.enabled &&
+      matchStarted &&
+      game.turn === botConfig.color
+    ) {
+      if (appSettings.premoveEnabled) {
+        const humanColor = opposite(botConfig.color);
+        if (selectedSquare) {
+          const p = game.board[selectedSquare.r]?.[selectedSquare.c];
+          if (p && p.color === humanColor && !posEq(selectedSquare, pos)) {
+            setPremove({ from: selectedSquare, to: pos });
+            setSelectedSquare(null);
+            return;
+          }
+        }
+        const clicked = game.board[pos.r]?.[pos.c];
+        if (clicked && clicked.color === humanColor) {
+          setSelectedSquare(pos);
+        } else {
+          setSelectedSquare(null);
+          setPremove(null);
+        }
+      }
+      return;
     }
     if (botConfig.enabled && !sandboxMode && game.turn === botConfig.color) {
       triggerToast('🤖 Đang tới lượt Bot!');
@@ -1124,9 +1291,20 @@ export function App() {
   const handlePieceDrop = (from: Pos, to: Pos) => {
     if (viewIndex !== null || game.status !== 'playing' || activeBuffTarget) return;
     if (onlineSession) {
-      if (onlineSession.status !== 'playing' || game.turn !== onlineSession.myColor) {
+      if (onlineSession.status !== 'playing') return;
+      if (game.turn !== onlineSession.myColor) {
+        if (appSettings.premoveEnabled && game.board[from.r]?.[from.c]?.color === onlineSession.myColor) {
+          setPremove({ from, to });
+          setSelectedSquare(null);
+        }
         return;
       }
+    } else if (!sandboxMode && botConfig.enabled && matchStarted && game.turn === botConfig.color) {
+      if (appSettings.premoveEnabled && game.board[from.r]?.[from.c]?.color === opposite(botConfig.color)) {
+        setPremove({ from, to });
+        setSelectedSquare(null);
+      }
+      return;
     }
     const move = legalMoves.find((m) => posEq(m.from, from) && posEq(m.to, to));
     if (move) {
@@ -1560,6 +1738,8 @@ export function App() {
     setShowSettingsModal(false);
     setMatchStarted(false);
     setCountdownNum(null);
+    setPremove(null);
+    matchSavedRef.current = false;
     stockfishClient.stop();
     setBotThinking(false);
     botUsedBuffsRef.current.clear();
@@ -1802,9 +1982,7 @@ export function App() {
             className="mobile-icon-btn"
             title={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
             onClick={() => {
-              const next = !soundEnabled;
-              sound.enabled = next;
-              setSoundEnabled(next);
+              updateAppSettings({ ...appSettings, soundEnabled: !appSettings.soundEnabled });
             }}
           >
             {soundEnabled ? '🔊' : '🔇'}
@@ -1827,24 +2005,57 @@ export function App() {
             triggerToast('🧪 Đã bật Chế độ Test (Sandbox)!');
             return;
           }
+          if (nav === 'analysis') {
+            setReviewMatch(null);
+            setAnalysisMode(true);
+            setActiveNav('analysis');
+            return;
+          }
+          if (nav === 'history') {
+            setSavedMatches(loadMatchHistory());
+            setShowHistoryModal(true);
+            return;
+          }
           if (nav === 'play') {
+            setAnalysisMode(false);
+            setReviewMatch(null);
             setSandboxMode(false);
             setSandboxTool('play');
             setActiveNav('play');
             return;
           }
           setActiveNav(nav);
-          triggerToast('Bản Demo hiện đang tập trung vào Chơi cờ 2 người và Chế độ Test.');
+          triggerToast('Bản Demo hiện đang tập trung vào Chơi cờ, Phân tích, Lịch sử và Chế độ Test.');
         }}
         soundEnabled={soundEnabled}
         onToggleSound={() => {
-          const next = !soundEnabled;
-          sound.enabled = next;
-          setSoundEnabled(next);
+          updateAppSettings({ ...appSettings, soundEnabled: !appSettings.soundEnabled });
         }}
         onOpenRules={() => setActiveTab('rules')}
+        onOpenSettings={() => setShowAppSettingsModal(true)}
       />
 
+      {analysisMode ? (
+        <AnalysisView
+          reviewMatch={reviewMatch}
+          showEvalBar={appSettings.showEvalBar}
+          showBestMoveArrow={appSettings.showBestMoveArrow}
+          onBackToPlay={() => {
+            setAnalysisMode(false);
+            setReviewMatch(null);
+            setActiveNav('play');
+          }}
+          onOpenHistory={() => {
+            setSavedMatches(loadMatchHistory());
+            setShowHistoryModal(true);
+          }}
+          onStartSelfAnalysis={() => {
+            setReviewMatch(null);
+            setAnalysisMode(true);
+            setActiveNav('analysis');
+          }}
+        />
+      ) : (
       <main className="main-workspace">
         <div className={`board-section${simplifiedMode ? ' simplified' : ''}`}>
           {simplifiedMode && (() => {
@@ -1967,6 +2178,10 @@ export function App() {
               }}
               sanctifiedSquares={game.sanctifiedSquares}
               isReviewMode={viewIndex !== null || !!activeUltimateAnim}
+              premove={premove}
+              onCancelPremove={() => setPremove(null)}
+              allowPremoveSelection={!!myPremoveColor && game.turn !== myPremoveColor && game.status === 'playing' && (!!onlineSession ? onlineSession.status === 'playing' : matchStarted)}
+              premoveColor={myPremoveColor}
             />
 
             {renderPlayerBar(bottomColor)}
@@ -2087,9 +2302,7 @@ export function App() {
               className="strip-btn"
               title={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
               onClick={() => {
-                const next = !soundEnabled;
-                sound.enabled = next;
-                setSoundEnabled(next);
+                updateAppSettings({ ...appSettings, soundEnabled: !appSettings.soundEnabled });
               }}
             >
               {soundEnabled ? '🔊' : '🔇'}
@@ -2170,6 +2383,7 @@ export function App() {
           }}
         />
       </main>
+      )}
 
       {game.pendingBuffDraft &&
         (!onlineSession || game.pendingBuffDraft.color === onlineSession.myColor) &&
@@ -2276,6 +2490,40 @@ export function App() {
           currentMinutes={selectedMinutes}
           onStartGame={(newSettings, mins) => handleNewGame(mins, newSettings)}
           onClose={() => setShowSettingsModal(false)}
+        />
+      )}
+
+      {showAppSettingsModal && (
+        <AppSettingsModal
+          settings={appSettings}
+          onChange={updateAppSettings}
+          onClose={() => setShowAppSettingsModal(false)}
+        />
+      )}
+
+      {showHistoryModal && (
+        <MatchHistoryModal
+          matches={savedMatches}
+          onAnalyzeMatch={(match) => {
+            setShowHistoryModal(false);
+            setReviewMatch(match);
+            setAnalysisMode(true);
+            setActiveNav('analysis');
+          }}
+          onDeleteMatch={(id) => {
+            setSavedMatches(deleteMatchFromHistory(id));
+          }}
+          onClearAll={() => {
+            clearMatchHistory();
+            setSavedMatches([]);
+          }}
+          onOpenSelfAnalysis={() => {
+            setShowHistoryModal(false);
+            setReviewMatch(null);
+            setAnalysisMode(true);
+            setActiveNav('analysis');
+          }}
+          onClose={() => setShowHistoryModal(false)}
         />
       )}
 

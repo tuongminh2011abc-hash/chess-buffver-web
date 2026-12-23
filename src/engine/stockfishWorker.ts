@@ -3,6 +3,23 @@ import type { GameState } from './types';
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 
+export interface StockfishEvalLine {
+  multiPv: number;
+  uci: string;
+  /** Centipawn score normalized to White's perspective (+ = White better, - = Black better) */
+  cp: number | null;
+  /** Mate in N normalized to White's perspective (+ = White mates in N, - = Black mates in N) */
+  mate: number | null;
+  pv: string[];
+  depth: number;
+}
+
+export interface StockfishAnalysisResult {
+  bestMove: string;
+  depth: number;
+  lines: StockfishEvalLine[];
+}
+
 const FILES = 'abcdefgh';
 
 export function stateToFen(state: GameState): string | null {
@@ -206,6 +223,105 @@ class StockfishClient {
       worker.postMessage(`setoption name MultiPV value ${multiPv}`);
       worker.postMessage(`position fen ${fen}`);
       worker.postMessage(`go depth ${opts.depth} movetime ${opts.moveTimeMs}`);
+    });
+  }
+
+  public async analyzePosition(
+    fen: string,
+    opts: {
+      depth?: number;
+      moveTimeMs?: number;
+      multiPv?: number;
+      timeoutMs?: number;
+    } = {}
+  ): Promise<StockfishAnalysisResult | null> {
+    const ok = await this.ensureWorker();
+    if (!ok || !this.worker) return null;
+
+    // Wait briefly if another search is finishing
+    if (this.busy) {
+      this.stop();
+      await new Promise((r) => setTimeout(r, 60));
+      if (this.busy) return null;
+    }
+
+    this.busy = true;
+    const worker = this.worker;
+    const depth = opts.depth ?? 12;
+    const moveTimeMs = opts.moveTimeMs ?? 350;
+    const multiPv = opts.multiPv ?? 3;
+    const timeoutMs = opts.timeoutMs ?? moveTimeMs + 3500;
+    const sideToMove = fen.split(/\s+/)[1] === 'b' ? 'b' : 'w';
+    const sign = sideToMove === 'w' ? 1 : -1;
+
+    return new Promise<StockfishAnalysisResult | null>((resolve) => {
+      const lineMap = new Map<number, StockfishEvalLine>();
+      let bestMove = '';
+      let maxDepth = 0;
+      let settled = false;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        worker.removeEventListener('message', onMsg);
+        this.busy = false;
+
+        const lines = Array.from(lineMap.values()).sort((a, b) => a.multiPv - b.multiPv);
+        if (!bestMove && lines[0]) bestMove = lines[0].uci;
+        resolve({ bestMove, depth: maxDepth, lines });
+      };
+
+      const timer = setTimeout(() => {
+        try {
+          worker.postMessage('stop');
+        } catch {
+          // ignore
+        }
+        finish();
+      }, timeoutMs);
+
+      const onMsg = (ev: MessageEvent) => {
+        const line = typeof ev.data === 'string' ? ev.data : '';
+        if (line.startsWith('info ')) {
+          if (line.includes('lowerbound') || line.includes('upperbound')) return;
+          const depthMatch = line.match(/\bdepth (\d+)/);
+          const mpvMatch = line.match(/\bmultipv (\d+)/);
+          const cpMatch = line.match(/\bscore cp (-?\d+)/);
+          const mateMatch = line.match(/\bscore mate (-?\d+)/);
+          const pvMatch = line.match(/\bpv (.+)$/);
+          if (pvMatch && (cpMatch || mateMatch)) {
+            const d = depthMatch ? Number(depthMatch[1]) : 0;
+            const mpv = mpvMatch ? Number(mpvMatch[1]) : 1;
+            const pvTokens = pvMatch[1].trim().split(/\s+/);
+            const uci = pvTokens[0] ?? '';
+            if (!uci) return;
+            if (d > maxDepth) maxDepth = d;
+
+            const existing = lineMap.get(mpv);
+            if (!existing || d >= existing.depth) {
+              lineMap.set(mpv, {
+                multiPv: mpv,
+                uci,
+                cp: cpMatch ? Number(cpMatch[1]) * sign : null,
+                mate: mateMatch ? Number(mateMatch[1]) * sign : null,
+                pv: pvTokens.slice(0, 6),
+                depth: d,
+              });
+            }
+          }
+        } else if (line.startsWith('bestmove ')) {
+          const parts = line.split(/\s+/);
+          bestMove = parts[1] && parts[1] !== '(none)' ? parts[1] : '';
+          finish();
+        }
+      };
+
+      worker.addEventListener('message', onMsg);
+      worker.postMessage('setoption name Skill Level value 20');
+      worker.postMessage(`setoption name MultiPV value ${multiPv}`);
+      worker.postMessage(`position fen ${fen}`);
+      worker.postMessage(`go depth ${depth} movetime ${moveTimeMs}`);
     });
   }
 

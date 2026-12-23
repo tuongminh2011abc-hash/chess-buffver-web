@@ -603,6 +603,12 @@ export function refreshCheckAndStatus(state: GameState): GameState {
           winner: 'draw',
           reason: `Hòa! ${attacker === 'w' ? 'Trắng' : 'Đen'} (đã mất Vua) chiếu hết đối phương trong vòng 15 nước!`,
         };
+      } else if (countPieces(next.board, next.turn) === 1) {
+        next.status = 'finished';
+        next.result = {
+          winner: attacker,
+          reason: `Chiếu hết! ${attacker === 'w' ? 'Trắng' : 'Đen'} thắng (${next.turn === 'w' ? 'Trắng' : 'Đen'} chỉ còn mỗi Vua)!`,
+        };
       }
     }
   }

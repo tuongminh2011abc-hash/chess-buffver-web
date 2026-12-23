@@ -31,6 +31,10 @@ interface ChessBoardProps {
   ownedBuffIds?: { w: BuffId[]; b: BuffId[] };
   sanctifiedSquares?: { r: number; c: number; owner: Color }[];
   isReviewMode: boolean;
+  premove?: { from: Pos; to: Pos } | null;
+  onCancelPremove?: () => void;
+  allowPremoveSelection?: boolean;
+  premoveColor?: Color | null;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -60,6 +64,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   ownedBuffIds,
   sanctifiedSquares,
   isReviewMode,
+  premove = null,
+  onCancelPremove,
+  allowPremoveSelection = false,
+  premoveColor = null,
 }) => {
   const [rightMarked, setRightMarked] = useState<string[]>([]);
   const [arrows, setArrows] = useState<Arrow[]>([]);
@@ -128,6 +136,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     if (e.button === 2 && rightDragStart.current) {
       const start = rightDragStart.current;
       rightDragStart.current = null;
+      if (premove && onCancelPremove) {
+        onCancelPremove();
+      }
       if (posEq(start, pos)) {
         const key = `${pos.r},${pos.c}`;
         setRightMarked((prev) =>
@@ -174,6 +185,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             const piece = board[r][c];
             const isLastMove =
               lastMove && (posEq(lastMove.from, pos) || posEq(lastMove.to, pos));
+            const isPremove =
+              premove && (posEq(premove.from, pos) || posEq(premove.to, pos));
             const isSelected = posEq(selectedSquare, pos);
             const isRightMarked = rightMarked.includes(`${r},${c}`);
             const isBuffTarget = buffTargetSquares.some((p) => posEq(p, pos));
@@ -193,6 +206,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   'square',
                   isLight ? 'light' : 'dark',
                   isLastMove ? 'last-move' : '',
+                  isPremove ? 'premove-sq' : '',
                   isSelected ? 'selected' : '',
                   isRightMarked ? 'right-marked' : '',
                   isBuffTarget ? 'buff-target' : '',
@@ -301,11 +315,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     style={{
                       opacity: dragState && posEq(dragState.from, pos) ? 0.15 : 1,
                       touchAction: 'none',
-                      cursor: !isReviewMode && piece.color === turn ? 'grab' : 'pointer',
+                      cursor:
+                        !isReviewMode &&
+                        (piece.color === turn || (allowPremoveSelection && premoveColor === piece.color))
+                          ? 'grab'
+                          : 'pointer',
                     }}
                     onPointerDown={(e) => {
                       if (e.button !== 0 || isReviewMode || activeBuffId) return;
-                      if (piece.color !== turn) return;
+                      const canPick =
+                        piece.color === turn ||
+                        (allowPremoveSelection && premoveColor === piece.color);
+                      if (!canPick) return;
                       const rect = boardRef.current?.getBoundingClientRect();
                       const sqSize = rect ? rect.width / 8 : 68;
                       setRightMarked([]);

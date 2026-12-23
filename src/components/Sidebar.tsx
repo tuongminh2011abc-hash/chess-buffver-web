@@ -6,6 +6,7 @@ interface SidebarProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenRules: () => void;
+  onOpenSettings: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -14,16 +15,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   soundEnabled,
   onToggleSound,
   onOpenRules,
+  onOpenSettings,
 }) => {
   const navItems = [
     { id: 'play', label: 'Chơi', icon: '♟️' },
+    { id: 'analysis', label: 'Phân tích', icon: '📊' },
+    { id: 'history', label: 'Lịch sử', icon: '🕘' },
     { id: 'sandbox', label: 'Chế độ Test', icon: '🧪' },
     { id: 'puzzles', label: 'Câu đố', icon: '🧩' },
     { id: 'learn', label: 'Học', icon: '🎓' },
-    { id: 'watch', label: 'Xem', icon: '📺' },
-    { id: 'news', label: 'Tin tức', icon: '📰' },
-    { id: 'social', label: 'Cộng đồng', icon: '👥' },
-    { id: 'more', label: 'Thêm', icon: '⋯' },
   ];
 
   return (
@@ -55,6 +55,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <div className="sidebar-bottom">
+        <button className="sidebar-item" onClick={onOpenSettings}>
+          <span style={{ fontSize: 16, width: 22, textAlign: 'center' }}>⚙️</span>
+          <span>Cài đặt</span>
+        </button>
         <button className="sidebar-item" onClick={onOpenRules}>
           <span style={{ fontSize: 16, width: 22, textAlign: 'center' }}>📖</span>
           <span>Luật & Buff</span>
