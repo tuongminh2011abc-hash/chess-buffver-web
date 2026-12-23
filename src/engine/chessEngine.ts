@@ -1160,7 +1160,7 @@ export function executeMove(
 
 function advanceDraftQueue(state: GameState): GameState {
   if (state.pendingBuffQueue.length === 0) {
-    return { ...state, pendingBuffDraft: null };
+    return refreshCheckAndStatus({ ...state, pendingBuffDraft: null });
   }
   const [nextItem, ...rest] = state.pendingBuffQueue;
   const refreshedChoices = getThreeRandomBuffsForTier(
@@ -1764,16 +1764,37 @@ export function getKnightJumpTargets(
   return out;
 }
 
+export function getMovablePieceCount(state: GameState, color: Color): number {
+  const checkState: GameState =
+    state.turn === color
+      ? state
+      : {
+          ...state,
+          turn: color,
+          status: 'playing',
+          pendingBuffDraft: null,
+          pendingPromotion: null,
+        };
+  const moves = getLegalMovesForGame(checkState);
+  const uniquePieces = new Set<string>();
+  for (const m of moves) {
+    uniquePieces.add(`${m.from.r},${m.from.c}`);
+  }
+  return uniquePieces.size;
+}
+
 export function executeFreezeEnemy(
   state: GameState,
   instanceId: string,
   target: Pos
 ): GameState {
+  const enemy = opposite(state.turn);
+  const p = state.board[target.r]?.[target.c];
+  if (!p || p.color !== enemy || p.type === 'k') return state;
+  if (getMovablePieceCount(state, enemy) < 2) return state;
+
   const nextBoard = cloneBoard(state.board);
-  const p = nextBoard[target.r][target.c];
-  if (p) {
-    nextBoard[target.r][target.c] = { ...p, frozenForTurns: 1 };
-  }
+  nextBoard[target.r][target.c] = { ...p, frozenForTurns: 1 };
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
   return finalizeActiveTurnBuff(
     state,

@@ -241,7 +241,7 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     kind: 'active',
     costsTurn: true,
     shortDesc: 'Khóa 1 quân địch 1 lượt (Tốn lượt)',
-    description: 'Chủ động (Tốn lượt): Chọn 1 quân địch (trừ Vua). Quân đó bị đóng băng ở lượt kế tiếp.',
+    description: 'Chủ động (Tốn lượt): Chọn 1 quân địch (trừ Vua). Quân đó bị đóng băng ở lượt kế tiếp. Chỉ dùng được khi đối phương có ít nhất 2 quân di chuyển được.',
     icon: '❄️',
   },
 

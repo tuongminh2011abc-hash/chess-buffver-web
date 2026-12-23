@@ -15,6 +15,7 @@ import {
   findKing,
   getKnightJumpTargets,
   getLegalMovesForGame,
+  getMovablePieceCount,
   getRookRampageTargets,
   getRookSnipeTargets,
   inBounds,
@@ -574,11 +575,17 @@ function tryChooseActiveBuff(
     }
   }
 
-  // 7. freeze_enemy: freeze enemy Queen/Rook if available
+  // 7. freeze_enemy: freeze enemy Queen/Rook if enemy has at least 2 movable pieces
   const freeze = myBuffs.find((b) => b.defId === 'freeze_enemy');
-  if (freeze && enemyPiecesNonKing.length > 0 && !hasFreeQueenCapture && enemyPiecesNonKing[0].value >= 500) {
+  if (
+    freeze &&
+    enemyPiecesNonKing.length > 0 &&
+    !hasFreeQueenCapture &&
+    enemyPiecesNonKing[0].value >= 500 &&
+    getMovablePieceCount(state, enemy) >= 2
+  ) {
     const next = executeFreezeEnemy(state, freeze.instanceId, enemyPiecesNonKing[0].pos);
-    if (resolvesCheck(next)) {
+    if (next !== state && resolvesCheck(next)) {
       return { kind: 'buff', nextState: next, label: 'Đóng Băng' };
     }
   }

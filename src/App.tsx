@@ -47,6 +47,7 @@ import {
   findKing,
   getKnightJumpTargets,
   getLegalMovesForGame,
+  getMovablePieceCount,
   getRookRampageTargets,
   getRookSnipeTargets,
   inBounds,
@@ -344,7 +345,12 @@ export function App() {
     }
     setGame(next);
     syncOnlineIfNeeded(next);
-    triggerToast('⏱️ Hết 20s! Hệ thống đã tự chọn Buff.');
+    if (next.status === 'finished') {
+      sound.gameOver();
+      setShowGameOverModal(true);
+    } else {
+      triggerToast('⏱️ Hết 20s! Hệ thống đã tự chọn Buff.');
+    }
   }, [buffDraftTimeLeft]);
 
   // Clock ticker
@@ -443,16 +449,20 @@ export function App() {
       return;
     }
     const timer = setTimeout(() => {
-      setGame((prev) => {
-        if (
-          prev.status !== 'playing' ||
-          !prev.pendingBuffDraft ||
-          prev.pendingBuffDraft.color !== botConfig.color
-        ) {
-          return prev;
-        }
-        const next = chooseBotBuffDraftAction(prev, botConfig.elo);
-        if (next !== prev) {
+      if (
+        game.status !== 'playing' ||
+        !game.pendingBuffDraft ||
+        game.pendingBuffDraft.color !== botConfig.color
+      ) {
+        return;
+      }
+      const next = chooseBotBuffDraftAction(game, botConfig.elo);
+      if (next !== game) {
+        setGame(next);
+        if (next.status === 'finished') {
+          sound.gameOver();
+          setShowGameOverModal(true);
+        } else {
           const gained = next.history[next.history.length - 1]?.buffGained;
           if (gained && gained.color === botConfig.color) {
             sound.buff();
@@ -461,8 +471,7 @@ export function App() {
             );
           }
         }
-        return next;
-      });
+      }
     }, 350);
     return () => clearTimeout(timer);
   }, [
@@ -571,10 +580,14 @@ export function App() {
         if (!game.board[r][c]) out.push({ r, c });
       }
     } else if (def.id === 'freeze_enemy') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === enemy && p.type !== 'k') out.push({ r, c });
+      if (getMovablePieceCount(game, enemy) >= 2) {
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = game.board[r][c];
+            if (p && p.color === enemy && p.type !== 'k' && !p.frozenForTurns) {
+              out.push({ r, c });
+            }
+          }
         }
       }
     } else if (def.id === 'meteor_strike') {
@@ -1412,6 +1425,14 @@ export function App() {
       }
     }
 
+    if (def.id === 'freeze_enemy') {
+      const enemy = opposite(game.turn);
+      if (getMovablePieceCount(game, enemy) < 2) {
+        triggerToast('⚠️ Đối phương cần ít nhất 2 quân di chuyển được mới dùng được Đóng Băng!');
+        return;
+      }
+    }
+
     if (def.id === 'swap_allies') {
       let allies = 0;
       for (let r = 0; r < 8; r++) {
@@ -2157,7 +2178,10 @@ export function App() {
             const next = selectBuffFromDraft(game, buff);
             setGame(next);
             syncOnlineIfNeeded(next);
-            if (!next.pendingBuffDraft) {
+            if (next.status === 'finished') {
+              sound.gameOver();
+              setShowGameOverModal(true);
+            } else if (!next.pendingBuffDraft) {
               triggerToast(
                 `✨ ${game.pendingBuffDraft!.color === 'w' ? 'Trắng' : 'Đen'} đã chọn: ${buff.icon} ${buff.name}`
               );
@@ -2175,9 +2199,14 @@ export function App() {
             const next = rejectBuffDraft(game);
             setGame(next);
             syncOnlineIfNeeded(next);
-            triggerToast(
-              `🚫 ${c === 'w' ? 'Trắng' : 'Đen'} đã từ chối nhận Buff (+1 Reroll!)`
-            );
+            if (next.status === 'finished') {
+              sound.gameOver();
+              setShowGameOverModal(true);
+            } else {
+              triggerToast(
+                `🚫 ${c === 'w' ? 'Trắng' : 'Đen'} đã từ chối nhận Buff (+1 Reroll!)`
+              );
+            }
           }}
           onChooseReplace={(replaceId) => {
             sound.buff();
@@ -2185,7 +2214,10 @@ export function App() {
             const next = replaceBuffFromDraft(game, replaceId);
             setGame(next);
             syncOnlineIfNeeded(next);
-            if (replaceId && picked) {
+            if (next.status === 'finished') {
+              sound.gameOver();
+              setShowGameOverModal(true);
+            } else if (replaceId && picked) {
               triggerToast(`✨ Đã thay thế bằng: ${picked.icon} ${picked.name}`);
             }
           }}
