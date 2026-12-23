@@ -463,7 +463,7 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
             <EvalBar cp={evalCp} mate={evalMate} flipped={flipped} />
           )}
 
-          <div className="board-wrapper" style={{ maxWidth: 'min(76vh, 620px)' }}>
+          <div className="board-wrapper">
             <div className="board-grid">
               {displayRows.map((r, rIdx) =>
                 displayCols.map((c, cIdx) => {
