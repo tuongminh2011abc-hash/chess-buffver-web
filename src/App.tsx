@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChessBoard } from './components/ChessBoard';
+import { computeVirtualPremoveState, isQueueablePremove, type PremoveEntry } from './engine/premove';
 import {
   BuffDraftModal,
   GameOverModal,
@@ -100,7 +101,7 @@ export function App() {
   const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() => loadMatchHistory());
   const [analysisMode, setAnalysisMode] = useState(false);
   const [reviewMatch, setReviewMatch] = useState<SavedMatch | null>(null);
-  const [premove, setPremove] = useState<{ from: Pos; to: Pos } | null>(null);
+  const [premoves, setPremoves] = useState<PremoveEntry[]>([]);
   const matchSavedRef = useRef(false);
 
   const updateAppSettings = (next: AppSettings) => {
@@ -109,7 +110,7 @@ export function App() {
     sound.enabled = next.soundEnabled;
     setSoundEnabled(next.soundEnabled);
     setSimplifiedMode(next.simplifiedMode);
-    if (!next.premoveEnabled) setPremove(null);
+    if (!next.premoveEnabled) setPremoves([]);
   };
 
   const [selectedMinutes, setSelectedMinutes] = useState<number | null>(10);
@@ -161,7 +162,7 @@ export function App() {
     botUsedBuffsRef.current.clear();
     botOutcomeRecordedRef.current = false;
     matchSavedRef.current = false;
-    setPremove(null);
+    setPremoves([]);
     stockfishClient.stop();
     setBotThinking(false);
     setSelectedMinutes(minutes);
@@ -574,9 +575,21 @@ export function App() {
     return null;
   }, [appSettings.premoveEnabled, sandboxMode, onlineSession, botConfig]);
 
+  const virtualPremoveState = useMemo(
+    () => computeVirtualPremoveState(game.board, premoves, myPremoveColor),
+    [game.board, premoves, myPremoveColor]
+  );
+
+  // Clear queued premoves if the match ends
+  useEffect(() => {
+    if (game.status !== 'playing' && premoves.length > 0) {
+      setPremoves([]);
+    }
+  }, [game.status, premoves.length]);
+
   useEffect(() => {
     if (
-      !premove ||
+      premoves.length === 0 ||
       !myPremoveColor ||
       game.status !== 'playing' ||
       game.turn !== myPremoveColor ||
@@ -589,16 +602,22 @@ export function App() {
     ) {
       return;
     }
+    const [first, ...rest] = premoves;
     const move = legalMoves.find(
-      (m) => posEq(m.from, premove.from) && posEq(m.to, premove.to)
+      (m) => posEq(m.from, first.from) && posEq(m.to, first.to)
     );
-    setPremove(null);
     if (move) {
-      const next = executeMove(game, move);
+      const promoRow = game.turn === 'w' ? 0 : 7;
+      const isPromo = move.piece.type === 'p' && move.to.r === promoRow;
+      setPremoves(rest);
+      const next = executeMove(game, move, isPromo ? (first.promotion ?? 'q') : undefined);
       applyGameTransition(next, !!move.captured, !!move.isCastle);
+    } else {
+      // Opponent's move invalidated the queued premove -> clear the entire remaining queue
+      setPremoves([]);
     }
   }, [
-    premove,
+    premoves,
     myPremoveColor,
     game,
     legalMoves,
@@ -1049,20 +1068,18 @@ export function App() {
       }
       if (game.turn !== onlineSession.myColor) {
         if (appSettings.premoveEnabled) {
-          if (selectedSquare) {
-            const p = game.board[selectedSquare.r]?.[selectedSquare.c];
-            if (p && p.color === onlineSession.myColor && !posEq(selectedSquare, pos)) {
-              setPremove({ from: selectedSquare, to: pos });
-              setSelectedSquare(null);
-              return;
-            }
+          const vBoard = virtualPremoveState.virtualBoard;
+          if (selectedSquare && isQueueablePremove(vBoard, selectedSquare, pos, onlineSession.myColor)) {
+            setPremoves((prev) => [...prev, { from: selectedSquare, to: pos }]);
+            setSelectedSquare(null);
+            return;
           }
-          const clicked = game.board[pos.r]?.[pos.c];
+          const clicked = vBoard[pos.r]?.[pos.c];
           if (clicked && clicked.color === onlineSession.myColor) {
             setSelectedSquare(pos);
           } else {
             setSelectedSquare(null);
-            setPremove(null);
+            setPremoves([]);
           }
           return;
         }
@@ -1070,7 +1087,7 @@ export function App() {
         return;
       }
     }
-    // Allow queuing a Premove against Bot when it is Bot's turn
+    // Allow queuing multiple Premoves against Bot when it is Bot's turn
     if (
       !onlineSession &&
       !sandboxMode &&
@@ -1080,20 +1097,18 @@ export function App() {
     ) {
       if (appSettings.premoveEnabled) {
         const humanColor = opposite(botConfig.color);
-        if (selectedSquare) {
-          const p = game.board[selectedSquare.r]?.[selectedSquare.c];
-          if (p && p.color === humanColor && !posEq(selectedSquare, pos)) {
-            setPremove({ from: selectedSquare, to: pos });
-            setSelectedSquare(null);
-            return;
-          }
+        const vBoard = virtualPremoveState.virtualBoard;
+        if (selectedSquare && isQueueablePremove(vBoard, selectedSquare, pos, humanColor)) {
+          setPremoves((prev) => [...prev, { from: selectedSquare, to: pos }]);
+          setSelectedSquare(null);
+          return;
         }
-        const clicked = game.board[pos.r]?.[pos.c];
+        const clicked = vBoard[pos.r]?.[pos.c];
         if (clicked && clicked.color === humanColor) {
           setSelectedSquare(pos);
         } else {
           setSelectedSquare(null);
-          setPremove(null);
+          setPremoves([]);
         }
       }
       return;
@@ -1293,15 +1308,22 @@ export function App() {
     if (onlineSession) {
       if (onlineSession.status !== 'playing') return;
       if (game.turn !== onlineSession.myColor) {
-        if (appSettings.premoveEnabled && game.board[from.r]?.[from.c]?.color === onlineSession.myColor) {
-          setPremove({ from, to });
+        if (
+          appSettings.premoveEnabled &&
+          isQueueablePremove(virtualPremoveState.virtualBoard, from, to, onlineSession.myColor)
+        ) {
+          setPremoves((prev) => [...prev, { from, to }]);
           setSelectedSquare(null);
         }
         return;
       }
     } else if (!sandboxMode && botConfig.enabled && matchStarted && game.turn === botConfig.color) {
-      if (appSettings.premoveEnabled && game.board[from.r]?.[from.c]?.color === opposite(botConfig.color)) {
-        setPremove({ from, to });
+      const humanColor = opposite(botConfig.color);
+      if (
+        appSettings.premoveEnabled &&
+        isQueueablePremove(virtualPremoveState.virtualBoard, from, to, humanColor)
+      ) {
+        setPremoves((prev) => [...prev, { from, to }]);
         setSelectedSquare(null);
       }
       return;
@@ -1738,7 +1760,7 @@ export function App() {
     setShowSettingsModal(false);
     setMatchStarted(false);
     setCountdownNum(null);
-    setPremove(null);
+    setPremoves([]);
     matchSavedRef.current = false;
     stockfishClient.stop();
     setBotThinking(false);
@@ -2178,8 +2200,8 @@ export function App() {
               }}
               sanctifiedSquares={game.sanctifiedSquares}
               isReviewMode={viewIndex !== null || !!activeUltimateAnim}
-              premove={premove}
-              onCancelPremove={() => setPremove(null)}
+              premoves={premoves}
+              onCancelPremove={() => setPremoves([])}
               allowPremoveSelection={!!myPremoveColor && game.turn !== myPremoveColor && game.status === 'playing' && (!!onlineSession ? onlineSession.status === 'playing' : matchStarted)}
               premoveColor={myPremoveColor}
             />

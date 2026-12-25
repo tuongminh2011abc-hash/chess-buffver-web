@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Board, BuffId, Color, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
 import { hasQueenFrenzySupport } from '../engine/chessEngine';
+import { computeVirtualPremoveState, type PremoveEntry } from '../engine/premove';
 import { ChessPieceSvg } from './ChessPieces';
 import { UltimateVFXOverlay } from './UltimateVFXOverlay';
 
@@ -31,7 +32,7 @@ interface ChessBoardProps {
   ownedBuffIds?: { w: BuffId[]; b: BuffId[] };
   sanctifiedSquares?: { r: number; c: number; owner: Color }[];
   isReviewMode: boolean;
-  premove?: { from: Pos; to: Pos } | null;
+  premoves?: PremoveEntry[];
   onCancelPremove?: () => void;
   allowPremoveSelection?: boolean;
   premoveColor?: Color | null;
@@ -64,11 +65,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   ownedBuffIds,
   sanctifiedSquares,
   isReviewMode,
-  premove = null,
+  premoves = [],
   onCancelPremove,
   allowPremoveSelection = false,
   premoveColor = null,
 }) => {
+  const virtualPremove = useMemo(
+    () =>
+      allowPremoveSelection && premoveColor && premoves.length > 0
+        ? computeVirtualPremoveState(board, premoves, premoveColor)
+        : null,
+    [allowPremoveSelection, premoveColor, premoves, board]
+  );
+  const displayBoard = virtualPremove ? virtualPremove.virtualBoard : board;
   const [rightMarked, setRightMarked] = useState<string[]>([]);
   const [arrows, setArrows] = useState<Arrow[]>([]);
   const rightDragStart = useRef<Pos | null>(null);
@@ -136,7 +145,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     if (e.button === 2 && rightDragStart.current) {
       const start = rightDragStart.current;
       rightDragStart.current = null;
-      if (premove && onCancelPremove) {
+      if (premoves.length > 0 && onCancelPremove) {
         onCancelPremove();
       }
       if (posEq(start, pos)) {
@@ -182,11 +191,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           displayCols.map((c, cScreenIdx) => {
             const pos = { r, c };
             const isLight = (r + c) % 2 === 0;
-            const piece = board[r][c];
+            const piece = displayBoard[r][c];
             const isLastMove =
               lastMove && (posEq(lastMove.from, pos) || posEq(lastMove.to, pos));
-            const isPremove =
-              premove && (posEq(premove.from, pos) || posEq(premove.to, pos));
+            const pmHighlight = virtualPremove?.highlights.get(`${r},${c}`);
+            const isPremove = !!pmHighlight;
             const isSelected = posEq(selectedSquare, pos);
             const isRightMarked = rightMarked.includes(`${r},${c}`);
             const isBuffTarget = buffTargetSquares.some((p) => posEq(p, pos));
@@ -207,6 +216,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   isLight ? 'light' : 'dark',
                   isLastMove ? 'last-move' : '',
                   isPremove ? 'premove-sq' : '',
+                  pmHighlight?.isTo ? 'premove-to' : '',
                   isSelected ? 'selected' : '',
                   isRightMarked ? 'right-marked' : '',
                   isBuffTarget ? 'buff-target' : '',
@@ -342,6 +352,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     }}
                   >
                     <ChessPieceSvg type={piece.type} color={piece.color} />
+                    {pmHighlight?.isTo &&
+                      premoves.length > 1 &&
+                      pmHighlight.steps.length > 0 && (
+                        <span
+                          className="premove-order-badge"
+                          title={`Thứ tự premove #${pmHighlight.steps[pmHighlight.steps.length - 1]}`}
+                        >
+                          {pmHighlight.steps[pmHighlight.steps.length - 1]}
+                        </span>
+                      )}
                     {piece.canRetreat ? (
                       <span
                         title="Tốt Lùi Bước (vĩnh viễn)"
