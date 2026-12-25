@@ -8,7 +8,7 @@ export interface StockfishEvalLine {
   uci: string;
   /** Centipawn score normalized to White's perspective (+ = White better, - = Black better) */
   cp: number | null;
-  /** Mate in N normalized to White's perspective (+ = White mates in N, - = Black mates in N) */
+  /** Mate in N normalized to White's perspective (+ = White mates in N, - = Black mates in N, 0 = terminal checkmate on board) */
   mate: number | null;
   pv: string[];
   depth: number;
@@ -18,6 +18,8 @@ export interface StockfishAnalysisResult {
   bestMove: string;
   depth: number;
   lines: StockfishEvalLine[];
+  /** True when Stockfish reported `bestmove (none)` (checkmate or stalemate) */
+  isTerminal?: boolean;
 }
 
 const FILES = 'abcdefgh';
@@ -96,11 +98,21 @@ export function uciToMoveCoords(uci: string): {
   return { from: { r: fr, c: fc }, to: { r: tr, c: tc }, promo };
 }
 
+interface ActiveSearch {
+  cancel: () => void;
+  done: Promise<void>;
+}
+
 class StockfishClient {
   private worker: Worker | null = null;
   private ready = false;
   private initPromise: Promise<boolean> | null = null;
-  private busy = false;
+  private activeSearch: ActiveSearch | null = null;
+  private queue: Promise<void> = Promise.resolve();
+  private latestAnalyzeId = 0;
+  private nextAnalyzeId = 1;
+  private currentSkillLevel: number | null = null;
+  private currentMultiPv: number | null = null;
 
   private ensureWorker(): Promise<boolean> {
     if (this.ready && this.worker) return Promise.resolve(true);
@@ -127,7 +139,7 @@ class StockfishClient {
           resolve(ok);
         };
 
-        const timer = setTimeout(() => done(false), 6000);
+        const timer = setTimeout(() => done(false), 8000);
 
         const onMsg = (ev: MessageEvent) => {
           const line = typeof ev.data === 'string' ? ev.data : '';
@@ -151,6 +163,85 @@ class StockfishClient {
     return this.initPromise;
   }
 
+  private waitForReady(worker: Worker, timeoutMs = 2500): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        worker.removeEventListener('message', onMsg);
+        resolve(ok);
+      };
+      const onMsg = (ev: MessageEvent) => {
+        const line = typeof ev.data === 'string' ? ev.data : '';
+        if (line.includes('readyok')) {
+          done(true);
+        }
+      };
+      const timer = setTimeout(() => done(false), timeoutMs);
+      worker.addEventListener('message', onMsg);
+      try {
+        worker.postMessage('isready');
+      } catch {
+        done(false);
+      }
+    });
+  }
+
+  private async drainActiveSearch(): Promise<void> {
+    const active = this.activeSearch;
+    if (!active) return;
+    active.cancel();
+    await active.done;
+  }
+
+  private async configureOptions(
+    worker: Worker,
+    skillLevel: number,
+    multiPv: number
+  ): Promise<void> {
+    let changed = false;
+    if (this.currentSkillLevel !== skillLevel) {
+      worker.postMessage(`setoption name Skill Level value ${skillLevel}`);
+      this.currentSkillLevel = skillLevel;
+      changed = true;
+    }
+    if (this.currentMultiPv !== multiPv) {
+      worker.postMessage(`setoption name MultiPV value ${multiPv}`);
+      this.currentMultiPv = multiPv;
+      changed = true;
+    }
+    // Always sync with readyok so no stale output from a prior search leaks into this one
+    await this.waitForReady(worker, changed ? 3000 : 1500);
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task);
+    this.queue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  /**
+   * Stops any active search and clears Stockfish's hash table (e.g. before a new game review).
+   */
+  public async newGame(): Promise<void> {
+    await this.drainActiveSearch();
+    await this.enqueue(async () => {
+      const ok = await this.ensureWorker();
+      if (!ok || !this.worker) return;
+      try {
+        this.worker.postMessage('ucinewgame');
+      } catch {
+        // ignore
+      }
+      await this.waitForReady(this.worker, 3000);
+    });
+  }
+
   public async getBestMoves(
     fen: string,
     opts: {
@@ -161,68 +252,89 @@ class StockfishClient {
       timeoutMs?: number;
     }
   ): Promise<string[]> {
-    const ok = await this.ensureWorker();
-    if (!ok || !this.worker || this.busy) return [];
+    return this.enqueue(async () => {
+      const ok = await this.ensureWorker();
+      if (!ok || !this.worker) return [];
 
-    this.busy = true;
-    const worker = this.worker;
-    const multiPv = opts.multiPv ?? 4;
-    const timeoutMs = opts.timeoutMs ?? opts.moveTimeMs + 3500;
+      const worker = this.worker;
+      const multiPv = Math.max(1, opts.multiPv ?? 4);
+      const timeoutMs = opts.timeoutMs ?? opts.moveTimeMs + 3500;
 
-    return new Promise<string[]>((resolve) => {
-      const pvMap = new Map<number, string>();
-      let bestMove = '';
-      let settled = false;
+      await this.configureOptions(worker, opts.skillLevel, multiPv);
 
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        worker.removeEventListener('message', onMsg);
-        this.busy = false;
+      return new Promise<string[]>((resolve) => {
+        const pvMap = new Map<number, string>();
+        let bestMove = '';
+        let settled = false;
+        let stopSent = false;
 
-        const ordered: string[] = [];
-        if (bestMove && bestMove !== '(none)') ordered.push(bestMove);
-        const keys = Array.from(pvMap.keys()).sort((a, b) => a - b);
-        for (const k of keys) {
-          const mv = pvMap.get(k);
-          if (mv && mv !== '(none)' && !ordered.includes(mv)) {
-            ordered.push(mv);
+        let resolveDone!: () => void;
+        const done = new Promise<void>((r) => {
+          resolveDone = r;
+        });
+
+        const sendStop = () => {
+          if (stopSent) return;
+          stopSent = true;
+          try {
+            worker.postMessage('stop');
+          } catch {
+            // ignore
           }
-        }
-        resolve(ordered);
-      };
+        };
 
-      const timer = setTimeout(() => {
-        try {
-          worker.postMessage('stop');
-        } catch {
-          // ignore
-        }
-        finish();
-      }, timeoutMs);
-
-      const onMsg = (ev: MessageEvent) => {
-        const line = typeof ev.data === 'string' ? ev.data : '';
-        if (line.startsWith('info ')) {
-          const mpvMatch = line.match(/\bmultipv (\d+)/);
-          const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
-          if (pvMatch) {
-            const idx = mpvMatch ? Number(mpvMatch[1]) : 1;
-            pvMap.set(idx, pvMatch[1]);
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearTimeout(forceTimer);
+          worker.removeEventListener('message', onMsg);
+          if (this.activeSearch?.done === done) {
+            this.activeSearch = null;
           }
-        } else if (line.startsWith('bestmove ')) {
-          const parts = line.split(/\s+/);
-          bestMove = parts[1] ?? '';
-          finish();
-        }
-      };
+          resolveDone();
 
-      worker.addEventListener('message', onMsg);
-      worker.postMessage(`setoption name Skill Level value ${opts.skillLevel}`);
-      worker.postMessage(`setoption name MultiPV value ${multiPv}`);
-      worker.postMessage(`position fen ${fen}`);
-      worker.postMessage(`go depth ${opts.depth} movetime ${opts.moveTimeMs}`);
+          const ordered: string[] = [];
+          if (bestMove && bestMove !== '(none)') ordered.push(bestMove);
+          const keys = Array.from(pvMap.keys()).sort((a, b) => a - b);
+          for (const k of keys) {
+            const mv = pvMap.get(k);
+            if (mv && mv !== '(none)' && !ordered.includes(mv)) {
+              ordered.push(mv);
+            }
+          }
+          resolve(ordered);
+        };
+
+        let forceTimer: ReturnType<typeof setTimeout> | undefined;
+        const timer = setTimeout(() => {
+          sendStop();
+          // Give Stockfish a brief window to emit bestmove before forcibly finishing
+          forceTimer = setTimeout(finish, 600);
+        }, timeoutMs);
+
+        const onMsg = (ev: MessageEvent) => {
+          const line = typeof ev.data === 'string' ? ev.data : '';
+          if (line.startsWith('info ')) {
+            if (line.includes('lowerbound') || line.includes('upperbound')) return;
+            const mpvMatch = line.match(/\bmultipv (\d+)/);
+            const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+            if (pvMatch) {
+              const idx = mpvMatch ? Number(mpvMatch[1]) : 1;
+              pvMap.set(idx, pvMatch[1]);
+            }
+          } else if (line.startsWith('bestmove ')) {
+            const parts = line.split(/\s+/);
+            bestMove = parts[1] ?? '';
+            finish();
+          }
+        };
+
+        this.activeSearch = { cancel: sendStop, done };
+        worker.addEventListener('message', onMsg);
+        worker.postMessage(`position fen ${fen}`);
+        worker.postMessage(`go depth ${opts.depth} movetime ${opts.moveTimeMs}`);
+      });
     });
   }
 
@@ -235,103 +347,162 @@ class StockfishClient {
       timeoutMs?: number;
     } = {}
   ): Promise<StockfishAnalysisResult | null> {
-    const ok = await this.ensureWorker();
-    if (!ok || !this.worker) return null;
+    const analyzeId = this.nextAnalyzeId++;
+    this.latestAnalyzeId = analyzeId;
 
-    // Wait briefly if another search is finishing
-    if (this.busy) {
-      this.stop();
-      await new Promise((r) => setTimeout(r, 60));
-      if (this.busy) return null;
-    }
+    // Cancel any in-flight search so this newer request doesn't wait unnecessarily
+    this.stop();
 
-    this.busy = true;
-    const worker = this.worker;
-    const depth = opts.depth ?? 12;
-    const moveTimeMs = opts.moveTimeMs ?? 350;
-    const multiPv = opts.multiPv ?? 3;
-    const timeoutMs = opts.timeoutMs ?? moveTimeMs + 3500;
-    const sideToMove = fen.split(/\s+/)[1] === 'b' ? 'b' : 'w';
-    const sign = sideToMove === 'w' ? 1 : -1;
+    return this.enqueue(async () => {
+      // Skip stale requests that were superseded while queued
+      if (this.latestAnalyzeId !== analyzeId) return null;
 
-    return new Promise<StockfishAnalysisResult | null>((resolve) => {
-      const lineMap = new Map<number, StockfishEvalLine>();
-      let bestMove = '';
-      let maxDepth = 0;
-      let settled = false;
+      const ok = await this.ensureWorker();
+      if (!ok || !this.worker) return null;
+      if (this.latestAnalyzeId !== analyzeId) return null;
 
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        worker.removeEventListener('message', onMsg);
-        this.busy = false;
+      const worker = this.worker;
+      const depth = opts.depth ?? 12;
+      const moveTimeMs = opts.moveTimeMs ?? 500;
+      const multiPv = Math.max(1, opts.multiPv ?? 3);
+      const timeoutMs = opts.timeoutMs ?? moveTimeMs + 4500;
 
-        const lines = Array.from(lineMap.values()).sort((a, b) => a.multiPv - b.multiPv);
-        if (!bestMove && lines[0]) bestMove = lines[0].uci;
-        resolve({ bestMove, depth: maxDepth, lines });
-      };
+      // UCI scores are ALWAYS from the side-to-move's perspective.
+      // Normalize to White's perspective (+ = White better, - = Black better).
+      const sideToMove = fen.split(/\s+/)[1] === 'b' ? 'b' : 'w';
+      const sign = sideToMove === 'w' ? 1 : -1;
 
-      const timer = setTimeout(() => {
-        try {
-          worker.postMessage('stop');
-        } catch {
-          // ignore
-        }
-        finish();
-      }, timeoutMs);
+      await this.configureOptions(worker, 20, multiPv);
+      if (this.latestAnalyzeId !== analyzeId) return null;
 
-      const onMsg = (ev: MessageEvent) => {
-        const line = typeof ev.data === 'string' ? ev.data : '';
-        if (line.startsWith('info ')) {
-          if (line.includes('lowerbound') || line.includes('upperbound')) return;
-          const depthMatch = line.match(/\bdepth (\d+)/);
-          const mpvMatch = line.match(/\bmultipv (\d+)/);
-          const cpMatch = line.match(/\bscore cp (-?\d+)/);
-          const mateMatch = line.match(/\bscore mate (-?\d+)/);
-          const pvMatch = line.match(/\bpv (.+)$/);
-          if (pvMatch && (cpMatch || mateMatch)) {
+      return new Promise<StockfishAnalysisResult | null>((resolve) => {
+        const lineMap = new Map<number, StockfishEvalLine>();
+        let terminalScore: { cp: number | null; mate: number | null } | null = null;
+        let bestMove = '';
+        let isTerminal = false;
+        let maxDepth = 0;
+        let settled = false;
+        let stopSent = false;
+
+        let resolveDone!: () => void;
+        const done = new Promise<void>((r) => {
+          resolveDone = r;
+        });
+
+        const sendStop = () => {
+          if (stopSent) return;
+          stopSent = true;
+          try {
+            worker.postMessage('stop');
+          } catch {
+            // ignore
+          }
+        };
+
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearTimeout(forceTimer);
+          worker.removeEventListener('message', onMsg);
+          if (this.activeSearch?.done === done) {
+            this.activeSearch = null;
+          }
+          resolveDone();
+
+          const lines = Array.from(lineMap.values()).sort((a, b) => a.multiPv - b.multiPv);
+
+          // Handle terminal checkmate / stalemate where Stockfish emits no `pv`
+          if (lines.length === 0 && terminalScore) {
+            lines.push({
+              multiPv: 1,
+              uci: '',
+              cp: terminalScore.cp,
+              mate: terminalScore.mate,
+              pv: [],
+              depth: maxDepth,
+            });
+          }
+
+          if (!bestMove && !isTerminal && lines[0]?.uci) {
+            bestMove = lines[0].uci;
+          }
+
+          resolve({ bestMove, depth: maxDepth, lines, isTerminal });
+        };
+
+        let forceTimer: ReturnType<typeof setTimeout> | undefined;
+        const timer = setTimeout(() => {
+          sendStop();
+          forceTimer = setTimeout(finish, 800);
+        }, timeoutMs);
+
+        const onMsg = (ev: MessageEvent) => {
+          const line = typeof ev.data === 'string' ? ev.data : '';
+          if (line.startsWith('info ')) {
+            if (line.includes('lowerbound') || line.includes('upperbound')) return;
+            const depthMatch = line.match(/\bdepth (\d+)/);
+            const mpvMatch = line.match(/\bmultipv (\d+)/);
+            const cpMatch = line.match(/\bscore cp (-?\d+)/);
+            const mateMatch = line.match(/\bscore mate (-?\d+)/);
+            const pvMatch = line.match(/\bpv (.+)$/);
+
             const d = depthMatch ? Number(depthMatch[1]) : 0;
             const mpv = mpvMatch ? Number(mpvMatch[1]) : 1;
-            const pvTokens = pvMatch[1].trim().split(/\s+/);
-            const uci = pvTokens[0] ?? '';
-            if (!uci) return;
-            if (d > maxDepth) maxDepth = d;
 
-            const existing = lineMap.get(mpv);
-            if (!existing || d >= existing.depth) {
-              lineMap.set(mpv, {
-                multiPv: mpv,
-                uci,
-                cp: cpMatch ? Number(cpMatch[1]) * sign : null,
-                mate: mateMatch ? Number(mateMatch[1]) * sign : null,
-                pv: pvTokens.slice(0, 6),
-                depth: d,
-              });
+            if (cpMatch || mateMatch) {
+              const rawCp = cpMatch ? Number(cpMatch[1]) : null;
+              const rawMate = mateMatch ? Number(mateMatch[1]) : null;
+              const normCp = rawCp === null ? null : rawCp === 0 ? 0 : rawCp * sign;
+              const normMate = rawMate === null ? null : rawMate === 0 ? 0 : rawMate * sign;
+
+              if (pvMatch) {
+                const pvTokens = pvMatch[1].trim().split(/\s+/);
+                const uci = pvTokens[0] ?? '';
+                if (!uci) return;
+                if (d > maxDepth) maxDepth = d;
+
+                const existing = lineMap.get(mpv);
+                if (!existing || d >= existing.depth) {
+                  lineMap.set(mpv, {
+                    multiPv: mpv,
+                    uci,
+                    cp: normCp,
+                    mate: normMate,
+                    pv: pvTokens.slice(0, 8),
+                    depth: d,
+                  });
+                }
+              } else if (rawMate === 0 || (d === 0 && rawCp === 0)) {
+                // Checkmate (mate 0) or stalemate (depth 0, cp 0) has no PV line
+                terminalScore = { cp: normCp, mate: normMate };
+              }
             }
+          } else if (line.startsWith('bestmove ')) {
+            const parts = line.split(/\s+/);
+            const rawBest = parts[1] ?? '';
+            if (!rawBest || rawBest === '(none)') {
+              bestMove = '';
+              isTerminal = true;
+            } else {
+              bestMove = rawBest;
+            }
+            finish();
           }
-        } else if (line.startsWith('bestmove ')) {
-          const parts = line.split(/\s+/);
-          bestMove = parts[1] && parts[1] !== '(none)' ? parts[1] : '';
-          finish();
-        }
-      };
+        };
 
-      worker.addEventListener('message', onMsg);
-      worker.postMessage('setoption name Skill Level value 20');
-      worker.postMessage(`setoption name MultiPV value ${multiPv}`);
-      worker.postMessage(`position fen ${fen}`);
-      worker.postMessage(`go depth ${depth} movetime ${moveTimeMs}`);
+        this.activeSearch = { cancel: sendStop, done };
+        worker.addEventListener('message', onMsg);
+        worker.postMessage(`position fen ${fen}`);
+        worker.postMessage(`go depth ${depth} movetime ${moveTimeMs}`);
+      });
     });
   }
 
   public stop() {
-    if (this.worker && this.busy) {
-      try {
-        this.worker.postMessage('stop');
-      } catch {
-        // ignore
-      }
+    // Invalidate any pending queued analyzePosition requests
+    if (this.activeSearch) {
+      this.activeSearch.cancel();
     }
   }
 
@@ -346,7 +517,9 @@ class StockfishClient {
     }
     this.ready = false;
     this.initPromise = null;
-    this.busy = false;
+    this.activeSearch = null;
+    this.currentSkillLevel = null;
+    this.currentMultiPv = null;
   }
 }
 

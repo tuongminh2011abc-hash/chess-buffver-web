@@ -1,18 +1,31 @@
 import React from 'react';
 import { cpToWinPercent, formatEvalScore } from '../engine/analysisEngine';
+import type { Color } from '../engine/types';
 
 interface EvalBarProps {
   cp: number | null;
   mate: number | null;
   flipped?: boolean;
   label?: string;
+  sideToMoveIfMateZero?: Color;
 }
 
-export const EvalBar: React.FC<EvalBarProps> = ({ cp, mate, flipped = false, label }) => {
-  const whitePct = cpToWinPercent(cp, mate);
+export const EvalBar: React.FC<EvalBarProps> = ({
+  cp,
+  mate,
+  flipped = false,
+  label,
+  sideToMoveIfMateZero,
+}) => {
+  const whitePct = cpToWinPercent(cp, mate, sideToMoveIfMateZero);
   const clampedWhitePct = Math.max(4, Math.min(96, whitePct));
-  const text = label ?? formatEvalScore(cp, mate);
-  const whiteBetter = mate !== null ? mate > 0 : (cp ?? 0) >= 0;
+  const text = label ?? formatEvalScore(cp, mate, sideToMoveIfMateZero);
+  const whiteBetter =
+    mate !== null
+      ? mate === 0
+        ? sideToMoveIfMateZero === 'b'
+        : mate > 0
+      : (cp ?? 0) >= 0;
 
   return (
     <div className="eval-bar" title={`Đánh giá: ${text} (từ góc nhìn Trắng)`}>

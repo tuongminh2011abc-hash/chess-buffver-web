@@ -20,6 +20,12 @@ import {
   getLegalMovesForGame,
   refreshCheckAndStatus,
 } from '../engine/chessEngine';
+import {
+  ensureOpeningsLoaded,
+  lookupOpeningByFen,
+  lookupOpeningByMoves,
+  type OpeningInfo,
+} from '../engine/openings';
 import { stateToFen, stockfishClient, type StockfishEvalLine } from '../engine/stockfishWorker';
 import type { Color, GameState, Piece, Pos } from '../engine/types';
 import {
@@ -30,6 +36,7 @@ import {
 import { sound } from '../utils/sound';
 import { ChessPieceSvg } from './ChessPieces';
 import { EvalBar } from './EvalBar';
+import '../App.css';
 
 interface AnalysisViewProps {
   reviewMatch: SavedMatch | null;
@@ -45,6 +52,7 @@ const BRANCH_STORAGE_KEY = 'chessbuff_analysis_branches_v1';
 const SELF_ANALYSIS_STORAGE_KEY = 'chessbuff_self_analysis_v1';
 
 const SUMMARY_ORDER: MoveClassification[] = [
+  'book',
   'great',
   'best',
   'excellent',
@@ -68,6 +76,9 @@ interface AnalysisStep {
   secondBestWinWhite: number | null;
   evalCp: number | null;
   evalMate: number | null;
+  reason?: string;
+  opening?: OpeningInfo | null;
+  inBook?: boolean;
 }
 
 interface StoredBranch {
@@ -249,7 +260,19 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
   });
   const [reviewSummary, setReviewSummary] = useState<GameReviewSummary | null>(null);
   const [reviewPly, setReviewPly] = useState<number>(-1); // -1 = initial position
+  const [openingsReady, setOpeningsReady] = useState(false);
   const reviewCancelRef = useRef(false);
+
+  // Lazy-load ECO opening book once for live Self-Analysis & Variation Branches
+  useEffect(() => {
+    let mounted = true;
+    void ensureOpeningsLoaded().then(() => {
+      if (mounted) setOpeningsReady(true);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Branching / Variations inside Game Review (persisted per match id)
   const [allBranches, setAllBranches] = useState<StoredBranchesByMatch>(() => loadStoredBranches());
@@ -289,8 +312,8 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
     setReviewProgress({ done: 0, total: reviewMatch.moves.length });
 
     void analyzeSavedMatch(reviewMatch, {
-      depth: 10,
-      moveTimeMs: 220,
+      depth: 12,
+      moveTimeMs: 450,
       onProgress: (done, total) => {
         if (!reviewCancelRef.current) setReviewProgress({ done, total });
       },
@@ -321,8 +344,8 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
     setReviewSummary(null);
     setReviewProgress({ done: 0, total: reviewMatch.moves.length });
     void analyzeSavedMatch(reviewMatch, {
-      depth: 12,
-      moveTimeMs: 380,
+      depth: 14,
+      moveTimeMs: 700,
       onProgress: (done, total) => {
         if (!reviewCancelRef.current) setReviewProgress({ done, total });
       },
@@ -432,11 +455,19 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
         if (last.evalCp === null && last.evalMate === null) return prev;
 
         const bestWinWhite = cpToWinPercent(last.evalCp, last.evalMate);
-        const afterWinWhite = cpToWinPercent(nextData.cp, nextData.mate);
+        const sideToMoveAfter = currentFen.split(/\s+/)[1] === 'b' ? 'b' : 'w';
+        const afterWinWhite = cpToWinPercent(nextData.cp, nextData.mate, sideToMoveAfter);
         const prevMove = idx >= 1 ? prev[idx - 1] : null;
         const prevWasBlunder =
           prevMove?.classification === 'blunder' || prevMove?.classification === 'mistake';
-        const { classification, winLoss } = classifyMove({
+        const exactFenOpening = lookupOpeningByFen(currentFen);
+        const exactMoveOpening =
+          !exactFenOpening && !isReview
+            ? lookupOpeningByMoves(prev.slice(0, idx + 1).map((s) => s.san))
+            : null;
+        const matchedOpening = exactFenOpening ?? exactMoveOpening;
+        const isBookMove = !!exactFenOpening;
+        const { classification, winLoss, reason } = classifyMove({
           mover: last.mover,
           playedUci: posToUci(last.from, last.to),
           bestUci: last.bestMoveUci,
@@ -445,6 +476,11 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
           afterWinWhite,
           prevMoveWasBlunder: prevWasBlunder,
           isVariantPosition: false,
+          isBookMove,
+          bestCp: last.evalCp,
+          bestMate: last.evalMate,
+          afterCp: nextData.cp,
+          afterMate: nextData.mate,
         });
         const updated = [...prev];
         updated[idx] = {
@@ -453,6 +489,9 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
           winLoss,
           evalCp: nextData.cp,
           evalMate: nextData.mate,
+          reason,
+          opening: matchedOpening ?? last.opening ?? prevMove?.opening ?? null,
+          inBook: isBookMove,
         };
         return updated;
       };
@@ -838,8 +877,84 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
 
   const evalCp = shouldRunLiveEngine
     ? liveEval.cp
-    : activeReviewPly?.evalCp ?? (reviewPly === -1 ? 20 : null);
-  const evalMate = shouldRunLiveEngine ? liveEval.mate : activeReviewPly?.evalMate ?? null;
+    : activeReviewPly?.evalCp ??
+      (reviewPly === -1 ? (reviewSummary?.plies[0]?.evalBeforeCp ?? 20) : null);
+  const evalMate = shouldRunLiveEngine
+    ? liveEval.mate
+    : activeReviewPly?.evalMate ??
+      (reviewPly === -1 ? (reviewSummary?.plies[0]?.evalBeforeMate ?? null) : null);
+
+  // Dynamically resolve active opening (ECO + Name) on every move
+  const currentOpeningInfo = useMemo<{
+    opening: OpeningInfo | null;
+    inBook: boolean;
+    isGameSummary?: boolean;
+  }>(() => {
+    if (!shouldRunLiveEngine) {
+      if (activeReviewPly?.opening) {
+        return { opening: activeReviewPly.opening, inBook: !!activeReviewPly.inBook };
+      }
+      if (openingsReady && reviewMatch && reviewPly >= 0) {
+        const direct =
+          lookupOpeningByFen(currentFen) ??
+          lookupOpeningByMoves(reviewMatch.moves.slice(0, reviewPly + 1).map((m) => m.san));
+        if (direct) return { opening: direct, inBook: !!lookupOpeningByFen(currentFen) };
+      }
+      if (reviewPly === -1 && reviewSummary?.opening) {
+        return { opening: reviewSummary.opening, inBook: false, isGameSummary: true };
+      }
+      return { opening: null, inBook: false };
+    }
+
+    if (!openingsReady) {
+      return { opening: activeLiveStep?.opening ?? null, inBook: !!activeLiveStep?.inBook };
+    }
+
+    const directFen = lookupOpeningByFen(currentFen);
+    if (directFen) return { opening: directFen, inBook: true };
+
+    if (!isReview) {
+      if (selfCursor >= 0) {
+        const directMoves = lookupOpeningByMoves(
+          selfSteps.slice(0, selfCursor + 1).map((s) => s.san)
+        );
+        if (directMoves) return { opening: directMoves, inBook: false };
+        for (let i = selfCursor; i >= 0; i--) {
+          const hit = selfSteps[i].opening ?? lookupOpeningByFen(selfSteps[i].fen);
+          if (hit) return { opening: hit, inBook: false };
+        }
+      }
+      return { opening: null, inBook: false };
+    }
+
+    if (isInBranch && activeBranch) {
+      for (let i = branchCursor; i >= 0; i--) {
+        const hit =
+          activeBranch.steps[i].opening ?? lookupOpeningByFen(activeBranch.steps[i].fen);
+        if (hit) return { opening: hit, inBook: false };
+      }
+      if (activeBranchPly !== null && activeBranchPly >= 0 && reviewSummary?.plies[activeBranchPly]?.opening) {
+        return { opening: reviewSummary.plies[activeBranchPly].opening ?? null, inBook: false };
+      }
+    }
+    return { opening: null, inBook: false };
+  }, [
+    shouldRunLiveEngine,
+    activeReviewPly,
+    openingsReady,
+    reviewMatch,
+    reviewPly,
+    reviewSummary,
+    currentFen,
+    activeLiveStep,
+    isReview,
+    selfCursor,
+    selfSteps,
+    isInBranch,
+    activeBranch,
+    branchCursor,
+    activeBranchPly,
+  ]);
 
   const lastMoveHighlight = shouldRunLiveEngine
     ? activeLiveStep
@@ -999,13 +1114,16 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
           : null;
         return {
           title: `${activeLiveStep.moveNumber}.${activeLiveStep.mover === 'b' ? '..' : ''} ${activeLiveStep.san}${meta ? ` — ${meta.label}` : ''}`,
-          desc: meta
-            ? meta.description
-            : liveEval.loading
-            ? 'Stockfish đang tính toán biến thế mới...'
-            : 'Bạn có thể tiếp tục tự đi cả hai bên để thử các nước đối phó.',
+          desc:
+            activeLiveStep.reason ??
+            (meta
+              ? meta.description
+              : liveEval.loading
+              ? 'Stockfish đang tính toán biến thế mới...'
+              : 'Bạn có thể tiếp tục tự đi cả hai bên để thử các nước đối phó.'),
           symbol: meta?.symbol ?? '…',
           color: meta?.color ?? '#81b64c',
+          isBook: activeLiveStep.classification === 'book',
         };
       }
       return {
@@ -1013,15 +1131,17 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
         desc: 'Kéo hoặc bấm quân để tự đi cả Trắng lẫn Đen. Stockfish tự cập nhật sau mỗi nước đi.',
         symbol: '★',
         color: '#81b64c',
+        isBook: false,
       };
     }
     if (activeReviewPly) {
       const meta = CLASSIFICATION_META[activeReviewPly.classification];
       return {
         title: `${activeReviewPly.moveNumber}.${activeReviewPly.color === 'b' ? '..' : ''} ${activeReviewPly.san} — ${meta.label}`,
-        desc: meta.description,
+        desc: activeReviewPly.reason ?? meta.description,
         symbol: meta.symbol,
         color: meta.color,
+        isBook: activeReviewPly.classification === 'book',
       };
     }
     return {
@@ -1029,8 +1149,35 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
       desc: 'Di chuyển bất kỳ quân nào trên bàn cờ để thử biến thể mới với Stockfish!',
       symbol: '♟',
       color: '#81b64c',
+      isBook: false,
     };
   }, [shouldRunLiveEngine, activeLiveStep, activeReviewPly, isInBranch, liveEval.loading]);
+
+  const evalSwingInfo = useMemo(() => {
+    if (shouldRunLiveEngine || !activeReviewPly) return null;
+    const beforeCp = activeReviewPly.evalBeforeCp ?? null;
+    const beforeMate = activeReviewPly.evalBeforeMate ?? null;
+    if (beforeCp === null && beforeMate === null) return null;
+    const cls = activeReviewPly.classification;
+    const showSwing =
+      cls === 'inaccuracy' ||
+      cls === 'mistake' ||
+      cls === 'miss' ||
+      cls === 'blunder' ||
+      cls === 'great';
+    if (!showSwing) return null;
+    const beforeSide = activeReviewPly.color;
+    const afterSide: Color = activeReviewPly.color === 'w' ? 'b' : 'w';
+    const beforeStr = formatEvalScore(beforeCp, beforeMate, beforeSide);
+    const afterStr = formatEvalScore(activeReviewPly.evalCp, activeReviewPly.evalMate, afterSide);
+    const tone =
+      cls === 'blunder' || cls === 'miss'
+        ? 'bad'
+        : cls === 'mistake' || cls === 'inaccuracy'
+        ? 'warn'
+        : 'good';
+    return { beforeStr, afterStr, tone };
+  }, [shouldRunLiveEngine, activeReviewPly]);
 
   const topColor: Color = flipped ? 'w' : 'b';
   const bottomColor: Color = flipped ? 'b' : 'w';
@@ -1092,7 +1239,14 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
           {renderMiniPlayerBar(topColor)}
 
           <div className="analysis-board-row">
-            {showEvalBar && <EvalBar cp={evalCp} mate={evalMate} flipped={flipped} />}
+            {showEvalBar && (
+              <EvalBar
+                cp={evalCp}
+                mate={evalMate}
+                flipped={flipped}
+                sideToMoveIfMateZero={currentGameState.turn}
+              />
+            )}
 
             <div className="board-wrapper">
               <div ref={boardRef} className="board-grid">
@@ -1154,7 +1308,7 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                         )}
                         {badgeInfo && posEq(badgeInfo.pos, pos) && (
                           <span
-                            className="analysis-move-badge"
+                            className={`analysis-move-badge${badgeInfo.cls === 'book' ? ' is-book' : ''}`}
                             style={{ background: CLASSIFICATION_META[badgeInfo.cls].color }}
                             title={CLASSIFICATION_META[badgeInfo.cls].label}
                           >
@@ -1283,15 +1437,41 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
             {isReview ? 'Xem lại ván đấu' : 'Tự phân tích'}
           </div>
           <span className="analysis-eval-pill">
-            {formatEvalScore(evalCp, evalMate)}
+            {formatEvalScore(evalCp, evalMate, currentGameState.turn)}
           </span>
         </div>
 
         <div className="analysis-side-body">
+          {/* Dynamic Opening Banner (ECO + Name, updates on every move like Chess.com) */}
+          {currentOpeningInfo.opening && (
+            <div className={`analysis-opening-bar${currentOpeningInfo.inBook ? ' is-book' : ''}`}>
+              <span className="analysis-opening-eco">{currentOpeningInfo.opening.eco}</span>
+              <div className="analysis-opening-info">
+                <div
+                  className="analysis-opening-name"
+                  title={`${currentOpeningInfo.opening.eco} — ${currentOpeningInfo.opening.name}`}
+                >
+                  {currentOpeningInfo.opening.name}
+                </div>
+                {currentOpeningInfo.isGameSummary && (
+                  <div className="analysis-opening-sub">Khai cuộc chính của ván đấu</div>
+                )}
+              </div>
+              {currentOpeningInfo.inBook && (
+                <span className="analysis-book-pill" title="Nước đi nằm trong sách khai cuộc">
+                  📖 Sách
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Coach / Move Evaluation Card */}
           <div className="analysis-current-card" style={{ borderColor: coachCard.color }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <span className="cls-dot-lg" style={{ background: coachCard.color }}>
+              <span
+                className={`cls-dot-lg${coachCard.isBook ? ' is-book' : ''}`}
+                style={{ background: coachCard.color }}
+              >
                 {coachCard.symbol}
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -1300,7 +1480,7 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                     {coachCard.title}
                   </span>
                   <span style={{ color: '#81b64c', flexShrink: 0 }}>
-                    {formatEvalScore(evalCp, evalMate)}
+                    {formatEvalScore(evalCp, evalMate, currentGameState.turn)}
                   </span>
                 </div>
                 <div style={{ fontSize: 12, color: '#bababa', marginTop: 2 }}>
@@ -1308,21 +1488,43 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                 </div>
               </div>
             </div>
-            {!shouldRunLiveEngine &&
-              activeReviewPly?.bestMoveUci &&
-              activeReviewPly.classification !== 'best' &&
-              activeReviewPly.classification !== 'great' &&
-              activeReviewPly.classification !== 'variant' && (
-                <div style={{ fontSize: 12, marginTop: 7, color: '#81b64c' }}>
-                  Gợi ý tốt nhất:{' '}
-                  <b>
-                    {uciToSimpleSan(
-                      fenToBoard(activeReviewPly.fenBefore).board,
-                      activeReviewPly.bestMoveUci
-                    )}
-                  </b>
-                </div>
-              )}
+            {(evalSwingInfo ||
+              (!shouldRunLiveEngine &&
+                activeReviewPly?.bestMoveUci &&
+                activeReviewPly.classification !== 'best' &&
+                activeReviewPly.classification !== 'great' &&
+                activeReviewPly.classification !== 'book' &&
+                activeReviewPly.classification !== 'variant') ||
+              (!shouldRunLiveEngine && typeof activeReviewPly?.moveAccuracy === 'number')) && (
+              <div className="analysis-coach-meta">
+                {evalSwingInfo && (
+                  <span className={`analysis-eval-swing ${evalSwingInfo.tone}`}>
+                    {evalSwingInfo.beforeStr} → {evalSwingInfo.afterStr}
+                  </span>
+                )}
+                {!shouldRunLiveEngine &&
+                  activeReviewPly?.bestMoveUci &&
+                  activeReviewPly.classification !== 'best' &&
+                  activeReviewPly.classification !== 'great' &&
+                  activeReviewPly.classification !== 'book' &&
+                  activeReviewPly.classification !== 'variant' && (
+                    <span className="analysis-best-move-row">
+                      Gợi ý:{' '}
+                      <b>
+                        {uciToSimpleSan(
+                          fenToBoard(activeReviewPly.fenBefore).board,
+                          activeReviewPly.bestMoveUci
+                        )}
+                      </b>
+                    </span>
+                  )}
+                {!shouldRunLiveEngine && typeof activeReviewPly?.moveAccuracy === 'number' && (
+                  <span className="analysis-move-acc-pill">
+                    {activeReviewPly.moveAccuracy.toFixed(1)}%
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Chess.com green "Quay lại" button when exploring a variation branch */}
@@ -1391,14 +1593,25 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
           {isReview && reviewSummary && !isInBranch && (
             <details className="analysis-summary-collapse" open={reviewPly === -1}>
               <summary>Tổng quan độ chính xác</summary>
+              {reviewSummary.opening && (
+                <div className="analysis-summary-opening">
+                  <span className="analysis-opening-eco">{reviewSummary.opening.eco}</span>
+                  <span
+                    className="analysis-summary-opening-name"
+                    title={`${reviewSummary.opening.eco} — ${reviewSummary.opening.name}`}
+                  >
+                    {reviewSummary.opening.name}
+                  </span>
+                </div>
+              )}
               <div className="accuracy-row" style={{ marginTop: 8 }}>
                 <div className="accuracy-card white">
                   <div className="accuracy-label">Trắng</div>
-                  <div className="accuracy-val">{reviewSummary.whiteAccuracy}%</div>
+                  <div className="accuracy-val">{reviewSummary.whiteAccuracy.toFixed(1)}%</div>
                 </div>
                 <div className="accuracy-card black">
                   <div className="accuracy-label">Đen</div>
-                  <div className="accuracy-val">{reviewSummary.blackAccuracy}%</div>
+                  <div className="accuracy-val">{reviewSummary.blackAccuracy.toFixed(1)}%</div>
                 </div>
               </div>
               <div className="classification-table" style={{ marginTop: 6 }}>
@@ -1408,7 +1621,10 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                     <div key={cid} className="classification-row">
                       <span className="cls-count">{reviewSummary.counts.w[cid]}</span>
                       <span className="cls-label" style={{ color: meta.color }}>
-                        <span className="cls-dot" style={{ background: meta.color }}>
+                        <span
+                          className={`cls-dot${cid === 'book' ? ' is-book' : ''}`}
+                          style={{ background: meta.color }}
+                        >
                           {meta.symbol}
                         </span>
                         {meta.label}
@@ -1444,8 +1660,9 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                         <>
                           {row.w.classification && (
                             <span
-                              className="mr-badge"
+                              className={`mr-badge${row.w.classification === 'book' ? ' is-book' : ''}`}
                               style={{ color: CLASSIFICATION_META[row.w.classification].color }}
+                              title={CLASSIFICATION_META[row.w.classification].label}
                             >
                               {CLASSIFICATION_META[row.w.classification].symbol}
                             </span>
@@ -1472,8 +1689,9 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                         <>
                           {row.b.classification && (
                             <span
-                              className="mr-badge"
+                              className={`mr-badge${row.b.classification === 'book' ? ' is-book' : ''}`}
                               style={{ color: CLASSIFICATION_META[row.b.classification].color }}
+                              title={CLASSIFICATION_META[row.b.classification].label}
                             >
                               {CLASSIFICATION_META[row.b.classification].symbol}
                             </span>
@@ -1511,8 +1729,9 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                       <>
                         {row.w.step.classification && (
                           <span
-                            className="mr-badge"
+                            className={`mr-badge${row.w.step.classification === 'book' ? ' is-book' : ''}`}
                             style={{ color: CLASSIFICATION_META[row.w.step.classification].color }}
+                            title={CLASSIFICATION_META[row.w.step.classification].label}
                           >
                             {CLASSIFICATION_META[row.w.step.classification].symbol}
                           </span>
@@ -1537,8 +1756,9 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                       <>
                         {row.b.step.classification && (
                           <span
-                            className="mr-badge"
+                            className={`mr-badge${row.b.step.classification === 'book' ? ' is-book' : ''}`}
                             style={{ color: CLASSIFICATION_META[row.b.step.classification].color }}
+                            title={CLASSIFICATION_META[row.b.step.classification].label}
                           >
                             {CLASSIFICATION_META[row.b.step.classification].symbol}
                           </span>
