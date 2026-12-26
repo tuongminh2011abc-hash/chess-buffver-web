@@ -115,7 +115,7 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
     symbol: '✦',
     color: '#a855f7',
     bgColor: 'rgba(168, 85, 247, 0.22)',
-    description: 'Thế cờ có buff/mất Vua — chỉ mang tính tham khảo.',
+    description: 'Nước đi có sự tác động của buff (chủ động/bị động) hoặc thiếu Vua — chỉ mang tính tham khảo.',
   },
 };
 
@@ -284,7 +284,7 @@ export function classifyMove(params: {
     return {
       classification: 'variant',
       winLoss: 0,
-      reason: 'Thế cờ biến thể có buff/mất Vua.',
+      reason: 'Nước đi có tác động của buff (chủ động/bị động) hoặc thiếu Vua.',
     };
   }
 
@@ -559,9 +559,31 @@ function stripSanSuffix(san: string): string {
   return san.replace(/[+#!?]+$/g, '').trim();
 }
 
+function isBuffAffectedMove(
+  match: SavedMatch,
+  plyIndex: number,
+  fenBefore: string,
+  fenAfter: string
+): boolean {
+  const mv = match.moves[plyIndex];
+  if (mv.buffUsed) return true;
+  if (!hasBothKingsInFen(fenBefore) || !hasBothKingsInFen(fenAfter)) return true;
+  // Backward compatibility for older saved matches without explicit passive buffUsed
+  if (mv.san.startsWith('[') || mv.san.includes('(Hậu thoát!)')) return true;
+  if (plyIndex > 0) {
+    const prev = match.moves[plyIndex - 1];
+    if (prev.color === mv.color && !prev.buffUsed && !prev.san.startsWith('[')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Saved games store simplified FENs without castling rights or en-passant squares.
  * Replay standard moves from initialFen so Stockfish and Opening Book receive exact full FENs.
+ * After a buff move, re-sync from the resulting FEN so subsequent normal moves can still be
+ * reconstructed cleanly instead of staying permanently diverged.
  */
 function reconstructMatchFens(match: SavedMatch): {
   initialFen: string;
@@ -575,13 +597,15 @@ function reconstructMatchFens(match: SavedMatch): {
     state = null;
   }
 
-  let diverged = !state;
-
   for (let i = 0; i < match.moves.length; i++) {
     const mv = match.moves[i];
-    if (diverged || !state || mv.buffUsed || !hasBothKingsInFen(mv.fenAfter)) {
-      diverged = true;
+    if (!state || mv.buffUsed || mv.san.startsWith('[') || !hasBothKingsInFen(mv.fenAfter)) {
       fensAfter.push(mv.fenAfter);
+      try {
+        state = hasBothKingsInFen(mv.fenAfter) ? fenToStandardGameState(mv.fenAfter) : null;
+      } catch {
+        state = null;
+      }
       continue;
     }
 
@@ -609,16 +633,24 @@ function reconstructMatchFens(match: SavedMatch): {
     }
 
     if (!matched) {
-      diverged = true;
       fensAfter.push(mv.fenAfter);
+      try {
+        state = hasBothKingsInFen(mv.fenAfter) ? fenToStandardGameState(mv.fenAfter) : null;
+      } catch {
+        state = null;
+      }
       continue;
     }
 
     const nextState = executeMove(state, matched, promo);
     const nextFen = stateToFen(nextState);
     if (!nextFen || (nextFen.split(/\s+/)[0] ?? '') !== expectedPlacement) {
-      diverged = true;
       fensAfter.push(mv.fenAfter);
+      try {
+        state = hasBothKingsInFen(mv.fenAfter) ? fenToStandardGameState(mv.fenAfter) : null;
+      } catch {
+        state = null;
+      }
       continue;
     }
 
@@ -767,8 +799,7 @@ export async function analyzeSavedMatch(
     const mv = match.moves[i];
     const fenBefore = i === 0 ? initialFen : fensAfter[i - 1];
     const fenAfter = fensAfter[i];
-    const isVariant =
-      !!mv.buffUsed || !hasBothKingsInFen(fenBefore) || !hasBothKingsInFen(fenAfter);
+    const isVariant = isBuffAffectedMove(match, i, fenBefore, fenAfter);
 
     const activeOpening = openingTrace[i] ?? null;
     const exactInBook = !isVariant && (activeOpening?.inBook === true || isPositionInBook(fenAfter));

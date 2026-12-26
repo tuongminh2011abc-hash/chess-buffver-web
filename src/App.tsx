@@ -576,8 +576,8 @@ export function App() {
   }, [appSettings.premoveEnabled, sandboxMode, onlineSession, botConfig]);
 
   const virtualPremoveState = useMemo(
-    () => computeVirtualPremoveState(game.board, premoves, myPremoveColor),
-    [game.board, premoves, myPremoveColor]
+    () => computeVirtualPremoveState(game.board, premoves, myPremoveColor, game.castling),
+    [game.board, premoves, myPremoveColor, game.castling]
   );
 
   // Clear queued premoves if the match ends
@@ -1069,7 +1069,7 @@ export function App() {
       if (game.turn !== onlineSession.myColor) {
         if (appSettings.premoveEnabled) {
           const vBoard = virtualPremoveState.virtualBoard;
-          if (selectedSquare && isQueueablePremove(vBoard, selectedSquare, pos, onlineSession.myColor)) {
+          if (selectedSquare && isQueueablePremove(vBoard, selectedSquare, pos, onlineSession.myColor, game.castling)) {
             setPremoves((prev) => [...prev, { from: selectedSquare, to: pos }]);
             setSelectedSquare(null);
             return;
@@ -1098,7 +1098,7 @@ export function App() {
       if (appSettings.premoveEnabled) {
         const humanColor = opposite(botConfig.color);
         const vBoard = virtualPremoveState.virtualBoard;
-        if (selectedSquare && isQueueablePremove(vBoard, selectedSquare, pos, humanColor)) {
+        if (selectedSquare && isQueueablePremove(vBoard, selectedSquare, pos, humanColor, game.castling)) {
           setPremoves((prev) => [...prev, { from: selectedSquare, to: pos }]);
           setSelectedSquare(null);
           return;
@@ -1310,7 +1310,7 @@ export function App() {
       if (game.turn !== onlineSession.myColor) {
         if (
           appSettings.premoveEnabled &&
-          isQueueablePremove(virtualPremoveState.virtualBoard, from, to, onlineSession.myColor)
+          isQueueablePremove(virtualPremoveState.virtualBoard, from, to, onlineSession.myColor, game.castling)
         ) {
           setPremoves((prev) => [...prev, { from, to }]);
           setSelectedSquare(null);
@@ -1321,7 +1321,7 @@ export function App() {
       const humanColor = opposite(botConfig.color);
       if (
         appSettings.premoveEnabled &&
-        isQueueablePremove(virtualPremoveState.virtualBoard, from, to, humanColor)
+        isQueueablePremove(virtualPremoveState.virtualBoard, from, to, humanColor, game.castling)
       ) {
         setPremoves((prev) => [...prev, { from, to }]);
         setSelectedSquare(null);

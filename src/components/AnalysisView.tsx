@@ -387,6 +387,8 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
     lines: StockfishEvalLine[];
     bestMove: string | null;
   } | null>(null);
+  const skipNextNavSoundRef = useRef(false);
+  const prevNavKeyRef = useRef<string | null>(null);
 
   // Compute the current FEN & playable GameState
   const reviewMainFen = useMemo(() => {
@@ -537,6 +539,7 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
       const nextFen = stateToFen(nextState) ?? INITIAL_STANDARD_FEN;
       const san = nextState.history[nextState.history.length - 1]?.san ?? posToUci(from, to);
 
+      skipNextNavSoundRef.current = true;
       if (move.isCastle) sound.castle?.();
       else if (move.captured) sound.capture?.();
       else sound.move?.();
@@ -755,6 +758,47 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
       setReviewPly(reviewMatch.moves.length - 1);
     }
   }, [isReview, selfSteps.length, isInBranch, activeBranch, reviewMatch]);
+
+  // Play move sound when stepping through moves (buttons, keyboard, move list, auto-play)
+  useEffect(() => {
+    const activeSan = !isReview
+      ? selfCursor >= 0
+        ? selfSteps[selfCursor]?.san ?? null
+        : null
+      : isInBranch && activeBranch
+      ? activeBranch.steps[branchCursor]?.san ?? null
+      : reviewMatch && reviewPly >= 0
+      ? reviewMatch.moves[reviewPly]?.san ?? null
+      : null;
+
+    const navKey = !isReview
+      ? `self:${selfCursor}`
+      : isInBranch
+      ? `branch:${activeBranchPly}:${branchCursor}`
+      : `review:${reviewMatch?.id ?? ''}:${reviewPly}`;
+
+    if (prevNavKeyRef.current === null) {
+      prevNavKeyRef.current = navKey;
+      return;
+    }
+    if (prevNavKeyRef.current === navKey) return;
+    prevNavKeyRef.current = navKey;
+
+    if (skipNextNavSoundRef.current) {
+      skipNextNavSoundRef.current = false;
+      return;
+    }
+    if (!activeSan) return;
+    if (activeSan.includes('#') || activeSan.includes('+')) {
+      sound.check();
+    } else if (activeSan.startsWith('O-O')) {
+      sound.castle();
+    } else if (activeSan.includes('x')) {
+      sound.capture();
+    } else {
+      sound.move();
+    }
+  }, [isReview, selfCursor, selfSteps, isInBranch, activeBranch, activeBranchPly, branchCursor, reviewMatch, reviewPly]);
 
   // Auto-play timer
   useEffect(() => {

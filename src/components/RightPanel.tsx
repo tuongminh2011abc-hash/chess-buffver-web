@@ -171,6 +171,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   const [hoveredBuff, setHoveredBuff] = useState<BuffDef | null>(null);
   const [infoBuff, setInfoBuff] = useState<BuffDef | null>(null);
   const [resignConfirm, setResignConfirm] = useState(false);
+  const movesListRef = useRef<HTMLDivElement | null>(null);
   const movesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -180,8 +181,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   }, [resignConfirm]);
 
   useEffect(() => {
-    if (viewIndex === null && movesEndRef.current) {
-      movesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    // Scroll ONLY the internal moves container (never the browser viewport on mobile)
+    if (viewIndex === null && movesListRef.current) {
+      movesListRef.current.scrollTop = movesListRef.current.scrollHeight;
     }
   }, [game.history.length, viewIndex]);
 
@@ -625,7 +627,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           </div>
 
           {/* MOVES LIST */}
-          <div className="moves-container">
+          <div className="moves-container" ref={movesListRef}>
             {moveRows.length === 0 ? (
               <div
                 style={{

@@ -2696,7 +2696,7 @@ body,
 
 /* === ANALYSIS & GAME REVIEW VIEW === */
 .analysis-shell {
-  --analysis-board-size: min(74vh, 600px, calc(100vw - 570px));
+  --analysis-board-size: min(calc(100vh - 165px), calc(100vw - 560px), 700px);
   display: flex;
   flex: 1;
   min-width: 0;
@@ -3375,11 +3375,17 @@ body,
   z-index: 200;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .analysis-shell {
-    --analysis-board-size: min(80vw, 420px);
+    --analysis-board-size: min(calc(100vw - 44px), calc(100dvh - 220px), 560px);
     flex-direction: column;
+    height: auto;
+    min-height: 100%;
     overflow-y: auto;
+  }
+  .analysis-board-area {
+    padding: 8px 6px;
+    gap: 8px;
   }
   .analysis-side-panel {
     width: 100%;

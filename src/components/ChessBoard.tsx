@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Board, BuffId, Color, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
 import { hasQueenFrenzySupport } from '../engine/chessEngine';
-import { computeVirtualPremoveState, type PremoveEntry } from '../engine/premove';
+import { computeVirtualPremoveState, getPremoveTargets, type PremoveEntry } from '../engine/premove';
 import { ChessPieceSvg } from './ChessPieces';
 import { UltimateVFXOverlay } from './UltimateVFXOverlay';
 
@@ -121,9 +121,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const displayRows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const displayCols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
-  const movesFromSelected = selectedSquare
+  const isPremoveTurn = allowPremoveSelection && !!premoveColor && turn !== premoveColor;
+  const movesFromSelected = selectedSquare && !isPremoveTurn
     ? legalMoves.filter((m) => posEq(m.from, selectedSquare))
     : [];
+  const premoveTargets = useMemo(
+    () =>
+      isPremoveTurn && selectedSquare && premoveColor
+        ? getPremoveTargets(displayBoard, selectedSquare, premoveColor)
+        : [],
+    [isPremoveTurn, selectedSquare, premoveColor, displayBoard]
+  );
 
   const handleLeftClick = (pos: Pos) => {
     setRightMarked([]);
@@ -202,6 +210,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             const isBuffSelected = buffSelectedSquares.some((p) => posEq(p, pos));
 
             const legalMoveHere = movesFromSelected.find((m) => posEq(m.to, pos));
+            const isPremoveTarget = isPremoveTurn && premoveTargets.some((p) => posEq(p, pos));
+            const isTargetSquare = !!legalMoveHere || isPremoveTarget;
             const isKingInCheckHere =
               piece?.type === 'k' && inCheck[piece.color];
 
@@ -312,11 +322,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   </svg>
                 )}
 
-                {legalMoveHere && !piece && (
-                  <div className={`legal-dot ${legalMoveHere.buffTag ? 'buff-move' : ''}`} />
+                {isTargetSquare && !piece && (
+                  <div className={`legal-dot ${legalMoveHere?.buffTag ? 'buff-move' : ''}`} />
                 )}
-                {legalMoveHere && piece && (
-                  <div className={`legal-ring ${legalMoveHere.buffTag ? 'buff-move' : ''}`} />
+                {isTargetSquare && piece && (
+                  <div className={`legal-ring ${legalMoveHere?.buffTag ? 'buff-move' : ''}`} />
                 )}
 
                 {piece && (

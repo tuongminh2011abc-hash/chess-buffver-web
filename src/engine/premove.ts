@@ -6,21 +6,216 @@ export interface PremoveEntry {
   promotion?: PieceType;
 }
 
+export interface PremoveCastlingRights {
+  wK: boolean;
+  wQ: boolean;
+  bK: boolean;
+  bQ: boolean;
+}
+
 export interface VirtualPremoveState {
   /** Board with all valid queued premoves applied visually (like Chess.com). */
   virtualBoard: Board;
-  /** Filtered queue keeping only entries that had a matching piece on the virtual board. */
+  /** Filtered queue keeping only entries that were valid on the virtual board. */
   appliedPremoves: PremoveEntry[];
   /** Highlight map: key "r,c" -> { isFrom, isTo, stepNumbers[] } */
   highlights: Map<string, { isFrom: boolean; isTo: boolean; steps: number[] }>;
 }
 
+const KNIGHT_JUMPS: readonly [number, number][] = [
+  [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+  [1, -2], [1, 2], [2, -1], [2, 1],
+];
+
+const BISHOP_DIRS: readonly [number, number][] = [
+  [-1, -1], [-1, 1], [1, -1], [1, 1],
+];
+
+const ROOK_DIRS: readonly [number, number][] = [
+  [-1, 0], [1, 0], [0, -1], [0, 1],
+];
+
+const QUEEN_DIRS: readonly [number, number][] = [
+  ...BISHOP_DIRS,
+  ...ROOK_DIRS,
+];
+
 function posKey(p: Pos): string {
   return `${p.r},${p.c}`;
 }
 
+function inBounds(r: number, c: number): boolean {
+  return r >= 0 && r <= 7 && c >= 0 && c <= 7;
+}
+
 export function cloneBoardShallow(board: Board): Board {
   return board.map((row) => row.map((p) => (p ? { ...p } : null)));
+}
+
+/**
+ * Returns all valid premove destination squares for the piece at `from` on `virtualBoard`.
+ * - Must be owned by `myColor` and in bounds (0..7).
+ * - Allows targeting empty squares, enemy non-king pieces, AND friendly pieces
+ *   (e.g. premoving a pawn diagonally onto your own pawn when you expect it to be captured,
+ *   or premoving a recapture with any piece).
+ * - Never lands on an enemy King.
+ * - Obeys each piece's standard chess movement geometry.
+ */
+export function getPremoveTargets(
+  virtualBoard: Board,
+  from: Pos,
+  myColor: Color,
+  castlingRights?: PremoveCastlingRights
+): Pos[] {
+  if (!inBounds(from.r, from.c)) return [];
+  const piece = virtualBoard[from.r]?.[from.c];
+  if (!piece || piece.color !== myColor) return [];
+
+  const targets: Pos[] = [];
+
+  const canLand = (r: number, c: number): boolean => {
+    if (!inBounds(r, c)) return false;
+    const target = virtualBoard[r]?.[c];
+    if (target && target.color !== myColor && target.type === 'k') return false;
+    return true;
+  };
+
+  if (piece.type === 'p') {
+    const dir = myColor === 'w' ? -1 : 1;
+    const startRow = myColor === 'w' ? 6 : 1;
+
+    // Forward 1 regardless of occupancy (blocking piece may move or be captured)
+    const r1 = from.r + dir;
+    if (canLand(r1, from.c)) {
+      targets.push({ r: r1, c: from.c });
+    }
+    // Forward 2 from start rank regardless of occupancy
+    const r2 = from.r + 2 * dir;
+    if (from.r === startRow && canLand(r2, from.c)) {
+      targets.push({ r: r2, c: from.c });
+    }
+
+    // Diagonal forward 1 onto empty, enemy, or friendly squares (non-enemy-king)
+    // so recapture premoves work even when your own piece is currently there
+    for (const dc of [-1, 1]) {
+      const nc = from.c + dc;
+      if (canLand(r1, nc)) {
+        targets.push({ r: r1, c: nc });
+      }
+    }
+
+    return targets;
+  }
+
+  if (piece.type === 'n') {
+    for (const [dr, dc] of KNIGHT_JUMPS) {
+      const nr = from.r + dr;
+      const nc = from.c + dc;
+      if (canLand(nr, nc)) {
+        targets.push({ r: nr, c: nc });
+      }
+    }
+    return targets;
+  }
+
+  if (piece.type === 'b' || piece.type === 'r' || piece.type === 'q') {
+    const dirs =
+      piece.type === 'b'
+        ? BISHOP_DIRS
+        : piece.type === 'r'
+        ? ROOK_DIRS
+        : QUEEN_DIRS;
+
+    for (const [dr, dc] of dirs) {
+      let nr = from.r + dr;
+      let nc = from.c + dc;
+      while (inBounds(nr, nc)) {
+        const target = virtualBoard[nr]?.[nc];
+        if (!target) {
+          targets.push({ r: nr, c: nc });
+        } else {
+          if (target.color === myColor || target.type !== 'k') {
+            targets.push({ r: nr, c: nc });
+          }
+          break;
+        }
+        nr += dr;
+        nc += dc;
+      }
+    }
+    return targets;
+  }
+
+  if (piece.type === 'k') {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = from.r + dr;
+        const nc = from.c + dc;
+        if (canLand(nr, nc)) {
+          targets.push({ r: nr, c: nc });
+        }
+      }
+    }
+
+    // Castling (2 squares horizontally from home square if path clear & rook present)
+    const homeRow = myColor === 'w' ? 7 : 0;
+    if (from.r === homeRow && from.c === 4) {
+      const canK = castlingRights
+        ? myColor === 'w'
+          ? castlingRights.wK
+          : castlingRights.bK
+        : true;
+      const canQ = castlingRights
+        ? myColor === 'w'
+          ? castlingRights.wQ
+          : castlingRights.bQ
+        : true;
+
+      if (
+        canK &&
+        !virtualBoard[homeRow]?.[5] &&
+        !virtualBoard[homeRow]?.[6] &&
+        virtualBoard[homeRow]?.[7]?.type === 'r' &&
+        virtualBoard[homeRow]?.[7]?.color === myColor
+      ) {
+        targets.push({ r: homeRow, c: 6 });
+      }
+
+      if (
+        canQ &&
+        !virtualBoard[homeRow]?.[3] &&
+        !virtualBoard[homeRow]?.[2] &&
+        !virtualBoard[homeRow]?.[1] &&
+        virtualBoard[homeRow]?.[0]?.type === 'r' &&
+        virtualBoard[homeRow]?.[0]?.color === myColor
+      ) {
+        targets.push({ r: homeRow, c: 2 });
+      }
+    }
+
+    return targets;
+  }
+
+  return targets;
+}
+
+/**
+ * Checks whether a premove from -> to is valid to queue on the virtual board.
+ * Delegates directly to `getPremoveTargets` so validation and visual target dots always match 100%.
+ */
+export function isQueueablePremove(
+  virtualBoard: Board,
+  from: Pos,
+  to: Pos,
+  myColor: Color,
+  castlingRights?: PremoveCastlingRights
+): boolean {
+  if (!inBounds(from.r, from.c) || !inBounds(to.r, to.c)) return false;
+  if (from.r === to.r && from.c === to.c) return false;
+  return getPremoveTargets(virtualBoard, from, myColor, castlingRights).some(
+    (t) => t.r === to.r && t.c === to.c
+  );
 }
 
 /**
@@ -31,13 +226,13 @@ export function cloneBoardShallow(board: Board): Board {
  * - Chained premoves using the same piece (e.g. Nf3 -> e5) read from the updated virtualBoard.
  * - Castling premoves (king moves 2 files horizontally) also move the corresponding rook visually.
  * - Pawn promotion premoves show as the promoted piece (defaults to queen).
- * - If a queued premove references a square that no longer holds a friendly piece on the
- *   virtual board, stop applying the rest of the chain cleanly.
+ * - If any queued premove is invalid on the current virtualBoard, stop applying the rest of the chain cleanly.
  */
 export function computeVirtualPremoveState(
   board: Board,
   premoves: PremoveEntry[],
-  myColor: Color | null
+  myColor: Color | null,
+  castlingRights?: PremoveCastlingRights
 ): VirtualPremoveState {
   const virtualBoard = cloneBoardShallow(board);
   const appliedPremoves: PremoveEntry[] = [];
@@ -49,10 +244,13 @@ export function computeVirtualPremoveState(
 
   for (let i = 0; i < premoves.length; i++) {
     const pm = premoves[i];
-    if (pm.from.r === pm.to.r && pm.from.c === pm.to.c) continue;
+    if (!isQueueablePremove(virtualBoard, pm.from, pm.to, myColor, castlingRights)) {
+      // Stop here so we don't apply orphaned or illegal follow-up premoves.
+      break;
+    }
+
     const movingPiece = virtualBoard[pm.from.r]?.[pm.from.c];
     if (!movingPiece || movingPiece.color !== myColor) {
-      // Stop here so we don't apply orphaned follow-up premoves on an inconsistent board.
       break;
     }
 
@@ -72,18 +270,6 @@ export function computeVirtualPremoveState(
       if (rook && rook.type === 'r' && rook.color === myColor) {
         virtualBoard[pm.from.r][rookFromC] = null;
         virtualBoard[pm.from.r][rookToC] = { ...rook };
-      }
-    }
-
-    // Handle en passant visual capture (diagonal pawn move onto empty square)
-    if (
-      movingPiece.type === 'p' &&
-      pm.from.c !== pm.to.c &&
-      !virtualBoard[pm.to.r]?.[pm.to.c]
-    ) {
-      const capturedPawn = virtualBoard[pm.from.r]?.[pm.to.c];
-      if (capturedPawn && capturedPawn.type === 'p' && capturedPawn.color !== myColor) {
-        virtualBoard[pm.from.r][pm.to.c] = null;
       }
     }
 
@@ -107,26 +293,4 @@ export function computeVirtualPremoveState(
   }
 
   return { virtualBoard, appliedPremoves, highlights };
-}
-
-/**
- * Checks whether a premove from -> to is acceptable to queue on the virtual board.
- * Follows Chess.com semantics: must originate from an owned piece on the virtual board,
- * must move to a different square, and must not land on a piece that isn't a valid recapture.
- */
-export function isQueueablePremove(
-  virtualBoard: Board,
-  from: Pos,
-  to: Pos,
-  myColor: Color
-): boolean {
-  if (from.r === to.r && from.c === to.c) return false;
-  if (from.r < 0 || from.r > 7 || from.c < 0 || from.c > 7) return false;
-  if (to.r < 0 || to.r > 7 || to.c < 0 || to.c > 7) return false;
-  const piece = virtualBoard[from.r]?.[from.c];
-  if (!piece || piece.color !== myColor) return false;
-  const target = virtualBoard[to.r]?.[to.c];
-  // Don't allow overwriting your own piece visually on the virtual board
-  if (target && target.color === myColor) return false;
-  return true;
 }

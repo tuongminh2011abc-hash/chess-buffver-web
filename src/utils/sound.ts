@@ -1,47 +1,115 @@
 class SoundManager {
   private ctx: AudioContext | null = null;
+  private unlocked = false;
   public enabled = true;
 
-  private getCtx(): AudioContext | null {
-    if (!this.enabled) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) this.ctx = new AudioCtx();
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const handleUnlock = () => {
+        this.unlock();
+      };
+      const events: (keyof WindowEventMap)[] = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
+      events.forEach((evt) => {
+        window.addEventListener(evt, handleUnlock, { passive: true, capture: true });
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.ctx && this.ctx.state === 'suspended') {
+          this.unlocked = false;
+        }
+      });
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+  }
+
+  private ensureCtx(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+      }
     }
     return this.ctx;
   }
 
-  private playTone(freq: number, duration: number, type: OscillatorType = 'sine', gainVal = 0.14, freqEnd?: number) {
+  /** Must be called synchronously inside a user gesture to unlock AudioContext on iOS/Android. */
+  public unlock() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (!this.unlocked) {
+      try {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+        this.unlocked = ctx.state === 'running';
+      } catch {
+        // Ignore if not yet permitted by browser
+      }
+    }
+  }
+
+  private getCtx(): AudioContext | null {
+    if (!this.enabled) return null;
+    const ctx = this.ensureCtx();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  private runWithReadyCtx(fn: (ctx: AudioContext) => void) {
     const ctx = this.getCtx();
     if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    if (freqEnd) {
-      osc.frequency.exponentialRampToValueAtTime(freqEnd, ctx.currentTime + duration);
+    if (ctx.state === 'running') {
+      fn(ctx);
+    } else {
+      ctx
+        .resume()
+        .then(() => {
+          if (this.enabled && ctx.state === 'running') {
+            fn(ctx);
+          }
+        })
+        .catch(() => {});
     }
-    gain.gain.setValueAtTime(gainVal, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + duration);
+  }
+
+  private playTone(freq: number, duration: number, type: OscillatorType = 'sine', gainVal = 0.14, freqEnd?: number) {
+    this.runWithReadyCtx((ctx) => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (freqEnd) {
+        osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
+      }
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    });
   }
 
   move() {
-    this.playTone(185, 0.065, 'triangle', 0.18, 120);
+    this.playTone(220, 0.068, 'triangle', 0.24, 135);
   }
 
   capture() {
-    this.playTone(290, 0.085, 'sawtooth', 0.14, 110);
+    this.playTone(320, 0.09, 'sawtooth', 0.18, 125);
   }
 
   check() {
-    this.playTone(540, 0.14, 'square', 0.11, 420);
+    this.playTone(560, 0.14, 'square', 0.13, 420);
   }
 
   castle() {
@@ -50,12 +118,12 @@ class SoundManager {
   }
 
   buff() {
-    this.playTone(523.25, 0.12, 'sine', 0.12, 783.99);
+    this.playTone(523.25, 0.12, 'sine', 0.14, 783.99);
   }
 
   gameOver() {
-    this.playTone(392, 0.15, 'triangle', 0.14);
-    setTimeout(() => this.playTone(523.25, 0.28, 'triangle', 0.14), 140);
+    this.playTone(392, 0.15, 'triangle', 0.16);
+    setTimeout(() => this.playTone(523.25, 0.28, 'triangle', 0.16), 140);
   }
 
   private playNoise(duration: number, filterStart: number, filterEnd: number, gainVal: number, delay = 0) {

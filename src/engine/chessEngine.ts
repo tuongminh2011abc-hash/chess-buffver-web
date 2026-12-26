@@ -1012,6 +1012,7 @@ export function executeMove(
 
   // Decrement banishedPieces for attacker and respawn if turnsLeft <= 0
   let nextBanished = state.banishedPieces ? [...state.banishedPieces] : [];
+  let voidRespawned = false;
   if (nextBanished.length > 0) {
     const remaining: typeof nextBanished = [];
     for (const entry of nextBanished) {
@@ -1064,6 +1065,7 @@ export function executeMove(
         }
         if (spot) {
           nextBoard[spot.r][spot.c] = { ...entry.piece };
+          voidRespawned = true;
         }
       }
     }
@@ -1090,6 +1092,29 @@ export function executeMove(
     : false;
 
   const san = buildSan(finalMove, inCheckAfter) + (queenEscaped ? ' (Hậu thoát!)' : '');
+  const passiveBuffNames: string[] = [];
+  if (finalMove.buffTag) passiveBuffNames.push(finalMove.buffTag);
+  if (queenEscaped) passiveBuffNames.push('Hậu Bất Tử');
+  if (queenFrenzyTriggered) passiveBuffNames.push('Hậu Truy Kích');
+  if (
+    finalMove.piece.type === 'p' &&
+    finalMove.promotion &&
+    ((attacker === 'w' && finalMove.to.r === 1) || (attacker === 'b' && finalMove.to.r === 6))
+  ) {
+    passiveBuffNames.push('Tốt Tiền Phong');
+  }
+  if (state.extraTurnNoCapture) {
+    passiveBuffNames.push('Lượt phụ (Buff)');
+  }
+  if (voidRespawned) {
+    passiveBuffNames.push('Phong Ấn Hư Không (Hồi quân)');
+  }
+  const uniqueBuffNames = Array.from(new Set(passiveBuffNames));
+  const moveBuffUsed =
+    uniqueBuffNames.length > 0
+      ? { color: attacker, buffName: uniqueBuffNames.join(', ') }
+      : undefined;
+
   const hash = boardHash(nextBoard, nextTurn);
   const nextCounts = {
     ...state.positionCounts,
@@ -1144,6 +1169,7 @@ export function executeMove(
         boardSnapshot: cloneBoard(nextBoard),
         lastMove: { from: finalMove.from, to: finalMove.to },
         kingLost,
+        ...(moveBuffUsed ? { buffUsed: moveBuffUsed } : {}),
       },
     ],
   };
