@@ -311,7 +311,7 @@ function DetailedImpactCrackSvg({ variant }: { variant: 'meteor' | 'lightning' }
   );
 }
 
-export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, flipped }) => {
+export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(({ event, flipped }) => {
   const banner = BANNER_META[event.type];
   const [morphedToQueen, setMorphedToQueen] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -880,4 +880,4 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = ({ event, f
       })()}
     </div>
   );
-};
+});

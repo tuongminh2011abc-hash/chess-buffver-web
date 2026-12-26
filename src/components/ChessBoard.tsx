@@ -44,7 +44,7 @@ function posEq(a: Pos | null | undefined, b: Pos | null | undefined): boolean {
   return !!a && !!b && a.r === b.r && a.c === b.c;
 }
 
-export const ChessBoard: React.FC<ChessBoardProps> = ({
+export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   board,
   flipped,
   turn,
@@ -82,6 +82,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const [arrows, setArrows] = useState<Arrow[]>([]);
   const rightDragStart = useRef<Pos | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const [dragState, setDragState] = useState<{
     from: Pos;
     piece: Piece;
@@ -93,7 +94,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   useEffect(() => {
     if (!dragState) return;
     const handleMove = (e: PointerEvent) => {
-      setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+      // Update GPU transform directly on DOM node to avoid 64-square React re-renders per frame
+      if (dragGhostRef.current) {
+        dragGhostRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%) scale(1.26)`;
+      }
     };
     const handleUp = (e: PointerEvent) => {
       const rect = boardRef.current?.getBoundingClientRect();
@@ -714,17 +718,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {/* Floating enlarged dragged piece */}
       {dragState && (
         <div
+          ref={dragGhostRef}
           style={{
             position: 'fixed',
-            left: dragState.x,
-            top: dragState.y,
+            left: 0,
+            top: 0,
             width: dragState.squareSize,
             height: dragState.squareSize,
-            transform: 'translate(-50%, -50%) scale(1.26)',
+            transform: `translate3d(${dragState.x}px, ${dragState.y}px, 0) translate(-50%, -50%) scale(1.26)`,
+            willChange: 'transform',
             pointerEvents: 'none',
             zIndex: 100,
             filter: 'drop-shadow(0 12px 20px rgba(0, 0, 0, 0.48))',
-            transition: 'transform 0.08s ease-out',
           }}
         >
           <ChessPieceSvg type={dragState.piece.type} color={dragState.piece.color} />
@@ -758,4 +763,4 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       )}
     </div>
   );
-};
+});

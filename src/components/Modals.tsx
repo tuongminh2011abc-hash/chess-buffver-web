@@ -54,6 +54,7 @@ export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
   onChooseReplace,
   timeLeft,
 }) => {
+  const [expandedBuffId, setExpandedBuffId] = React.useState<string | null>(null);
   const tierBuffs = existingBuffs.filter(
     (b) => BUFF_CATALOG[b.defId].tier === draft.tier
   );
@@ -158,13 +159,11 @@ export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
             )}
 
             <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: `repeat(${Math.max(1, draft.choices.length)}, 1fr)`,
-                gap: 10,
-              }}
+              className="buff-draft-grid"
+              style={{ ['--draft-cols' as string]: Math.max(1, draft.choices.length) }}
             >
               {draft.choices.map((buff) => {
+                const isExpanded = expandedBuffId === buff.id;
                 const kindLabel =
                   buff.kind === 'passive'
                     ? 'Nội tại'
@@ -172,96 +171,59 @@ export const BuffDraftModal: React.FC<BuffDraftModalProps> = ({
                     ? 'Chủ động (Tốn lượt)'
                     : 'Chủ động (Free)';
                 return (
-                  <button
+                  <div
                     key={buff.id}
+                    className={`buff-draft-card${isExpanded ? ' is-expanded' : ''}`}
                     onClick={() => onSelectBuff(buff)}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      textAlign: 'left',
-                      background: '#1e1c1a',
-                      border: '1px solid #46423d',
-                      borderRadius: 6,
-                      padding: 12,
-                      color: '#fff',
-                      cursor: 'pointer',
-                      transition: 'border-color 0.12s, transform 0.1s',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = '#81b64c';
-                      e.currentTarget.style.transform = 'translateY(-2px)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = '#46423d';
-                      e.currentTarget.style.transform = 'translateY(0)';
-                    }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        width: '100%',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <span style={{ fontSize: 24 }}>{buff.icon}</span>
-                      <span
-                        className={`buff-tier-label tier-${buff.tier}`}
-                        style={{ width: 'auto', fontSize: 10 }}
+                    <div className="buff-draft-row-top">
+                      <div className="buff-draft-head">
+                        <span className="buff-draft-icon">{buff.icon}</span>
+                        <span
+                          className={`buff-tier-label tier-${buff.tier}`}
+                          style={{ width: 'auto', fontSize: 10 }}
+                        >
+                          {TIER_LABELS[buff.tier]}
+                        </span>
+                      </div>
+
+                      <div className="buff-draft-title-wrap">
+                        <div className="buff-draft-name">{buff.name}</div>
+                        <div
+                          className={`buff-draft-kind ${
+                            buff.kind === 'passive' ? 'is-passive' : 'is-active'
+                          }`}
+                        >
+                          {kindLabel}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="buff-draft-desc">{buff.description}</div>
+
+                    <div className="buff-draft-actions">
+                      <button
+                        type="button"
+                        className="buff-draft-toggle"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedBuffId((prev) => (prev === buff.id ? null : buff.id));
+                        }}
                       >
-                        {TIER_LABELS[buff.tier]}
-                      </span>
+                        {isExpanded ? '▲ Thu gọn' : 'ⓘ Xem mô tả'}
+                      </button>
+                      <button
+                        type="button"
+                        className="buff-draft-choose-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectBuff(buff);
+                        }}
+                      >
+                        Chọn Buff này
+                      </button>
                     </div>
-
-                    <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>
-                      {buff.name}
-                    </div>
-
-                    <div
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        padding: '2px 6px',
-                        borderRadius: 3,
-                        marginBottom: 8,
-                        background:
-                          buff.kind === 'passive'
-                            ? 'rgba(56, 189, 248, 0.16)'
-                            : 'rgba(129, 182, 76, 0.2)',
-                        color: buff.kind === 'passive' ? '#7dd3fc' : '#bef264',
-                      }}
-                    >
-                      {kindLabel}
-                    </div>
-
-                    <div
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 1.45,
-                        color: '#c7c5c2',
-                        flex: 1,
-                      }}
-                    >
-                      {buff.description}
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: 10,
-                        width: '100%',
-                        textAlign: 'center',
-                        padding: '6px 0',
-                        borderRadius: 4,
-                        background: '#81b64c',
-                        fontSize: 12,
-                        fontWeight: 700,
-                      }}
-                    >
-                      Chọn Buff này
-                    </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

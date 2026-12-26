@@ -291,6 +291,203 @@ body,
   color: #ffffff;
 }
 
+/* Buff Draft Modal — Desktop 3-col, Mobile Compact Expandable List */
+.buff-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--draft-cols, 3), 1fr);
+  gap: 10px;
+}
+
+.buff-draft-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: #1e1c1a;
+  border: 1px solid #46423d;
+  border-radius: 6px;
+  padding: 12px;
+  color: #fff;
+  cursor: pointer;
+  transition: border-color 0.12s, transform 0.1s;
+}
+
+.buff-draft-card:hover {
+  border-color: #81b64c;
+  transform: translateY(-2px);
+}
+
+.buff-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.buff-draft-icon {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.buff-draft-title-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.buff-draft-name {
+  font-weight: 800;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.buff-draft-kind {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+  margin-bottom: 8px;
+}
+
+.buff-draft-kind.is-passive {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.buff-draft-kind.is-active {
+  background: rgba(129, 182, 76, 0.2);
+  color: #bef264;
+}
+
+.buff-draft-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #c7c5c2;
+  flex: 1;
+}
+
+.buff-draft-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.buff-draft-toggle {
+  display: none;
+}
+
+.buff-draft-choose-btn {
+  width: 100%;
+  text-align: center;
+  padding: 6px 0;
+  border-radius: 4px;
+  background: #81b64c;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+}
+
+@media (max-width: 960px) {
+  .buff-draft-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .buff-draft-card {
+    padding: 10px 12px;
+  }
+
+  .buff-draft-card:hover {
+    transform: none;
+  }
+
+  .buff-draft-row-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .buff-draft-head {
+    width: auto;
+    margin-bottom: 0;
+  }
+
+  .buff-draft-icon {
+    font-size: 26px;
+  }
+
+  .buff-draft-head .buff-tier-label {
+    display: none;
+  }
+
+  .buff-draft-title-wrap {
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .buff-draft-name {
+    font-size: 13.5px;
+    margin-bottom: 0;
+  }
+
+  .buff-draft-kind {
+    font-size: 10px;
+    padding: 1px 5px;
+    margin-bottom: 0;
+  }
+
+  .buff-draft-desc {
+    display: none;
+    width: 100%;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #322f2b;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .buff-draft-card.is-expanded .buff-draft-desc {
+    display: block;
+  }
+
+  .buff-draft-actions {
+    margin-top: 8px;
+  }
+
+  .buff-draft-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: #2f2c28;
+    border: 1px solid #4a4641;
+    color: #e2e0dd;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .buff-draft-choose-btn {
+    flex: 1;
+    padding: 6px 0;
+    font-size: 12px;
+  }
+}
+
 /* === CHESSBOARD === */
 .board-wrapper {
   position: relative;
@@ -299,6 +496,7 @@ body,
   border-radius: 3px;
   overflow: hidden;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  contain: layout paint;
 }
 
 .board-grid {
@@ -313,6 +511,7 @@ body,
   position: relative;
   width: 100%;
   height: 100%;
+  contain: layout style;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1051,10 +1250,10 @@ body,
 }
 
 @keyframes vfxTimeFreeze {
-  0% { backdrop-filter: saturate(1) brightness(1); background: rgba(2, 6, 23, 0); }
-  15% { backdrop-filter: saturate(0.3) brightness(0.68); background: rgba(2, 6, 23, 0.42); }
-  85% { backdrop-filter: saturate(0.3) brightness(0.68); background: rgba(2, 6, 23, 0.42); }
-  100% { backdrop-filter: saturate(1) brightness(1); background: rgba(2, 6, 23, 0); }
+  0% { background: radial-gradient(circle at center, rgba(15, 23, 42, 0), rgba(2, 6, 23, 0)); opacity: 0; }
+  15% { background: radial-gradient(circle at center, rgba(15, 23, 42, 0.48), rgba(2, 6, 23, 0.72)); opacity: 1; }
+  85% { background: radial-gradient(circle at center, rgba(15, 23, 42, 0.48), rgba(2, 6, 23, 0.72)); opacity: 1; }
+  100% { background: radial-gradient(circle at center, rgba(15, 23, 42, 0), rgba(2, 6, 23, 0)); opacity: 0; }
 }
 
 @keyframes vfxBannerPop {

@@ -128,7 +128,7 @@ interface RightPanelProps {
 
 const TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
 
-export const RightPanel: React.FC<RightPanelProps> = ({
+export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   game,
   activeTab,
   onChangeTab,
@@ -1084,4 +1084,4 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       )}
     </aside>
   );
-};
+});

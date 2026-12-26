@@ -38,7 +38,7 @@ function formatClock(sec: number | null): string {
   return `${mins}:${rem.toString().padStart(2, '0')}`;
 }
 
-export const PlayerBar: React.FC<PlayerBarProps> = ({
+export const PlayerBar: React.FC<PlayerBarProps> = React.memo(({
   color,
   name,
   rating,
@@ -117,4 +117,4 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       </div>
     </div>
   );
-};
+});
