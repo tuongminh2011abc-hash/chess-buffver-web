@@ -1,9 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ALL_EVENTS,
-  EVENT_RARITY_META,
-  getEventDef,
-} from '../engine/events';
+import { ALL_EVENTS, getEventDef } from '../engine/events';
 import type { EventDef, PendingEventState } from '../engine/types';
 import { sound } from '../utils/sound';
 
@@ -19,6 +15,7 @@ const CARD_STRIDE = CARD_WIDTH + CARD_GAP;
 const REEL_LENGTH = 54;
 const WINNER_INDEX = 40;
 const SPIN_DURATION_MS = 4600;
+const ANNOUNCE_SECONDS = 3;
 
 function createSeededRandom(seedStr: string): () => number {
   let h = 2166136261;
@@ -33,19 +30,6 @@ function createSeededRandom(seedStr: string): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function pickSeededEvent(rng: () => number): EventDef {
-  const totalWeight = ALL_EVENTS.reduce(
-    (sum, ev) => sum + EVENT_RARITY_META[ev.rarity].weight,
-    0
-  );
-  let r = rng() * totalWeight;
-  for (const ev of ALL_EVENTS) {
-    r -= EVENT_RARITY_META[ev.rarity].weight;
-    if (r <= 0) return ev;
-  }
-  return ALL_EVENTS[ALL_EVENTS.length - 1];
 }
 
 export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
@@ -66,13 +50,15 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
       if (i === WINNER_INDEX) {
         items.push(winner);
       } else {
-        items.push(pickSeededEvent(rng) ?? ALL_EVENTS[i % ALL_EVENTS.length]);
+        items.push(ALL_EVENTS[Math.floor(rng() * ALL_EVENTS.length)]);
       }
     }
-    // Slight CS2-authentic off-center landing inside the winning card (±34px)
     const jitter = Math.floor((rng() - 0.5) * 68);
     return { reel: items, jitterPx: jitter };
   }, [pendingEvent.id, winner]);
+
+  const [phase, setPhase] = useState<'announce' | 'spin'>('announce');
+  const [countdown, setCountdown] = useState(ANNOUNCE_SECONDS);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [translateX, setTranslateX] = useState(0);
@@ -80,7 +66,35 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
   const [revealed, setRevealed] = useState(false);
   const lastTickIndexRef = useRef(-1);
 
+  // Phase 1: 3-second announcement banner before roulette starts
   useEffect(() => {
+    setPhase('announce');
+    setCountdown(ANNOUNCE_SECONDS);
+    sound.eventTick(1.25);
+
+    const t1 = setTimeout(() => {
+      setCountdown(2);
+      sound.eventTick(1.1);
+    }, 1000);
+    const t2 = setTimeout(() => {
+      setCountdown(1);
+      sound.eventTick(1.0);
+    }, 2000);
+    const t3 = setTimeout(() => {
+      setPhase('spin');
+    }, ANNOUNCE_SECONDS * 1000);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [pendingEvent.id]);
+
+  // Phase 2: CS2 Case Roulette spin once announce finishes
+  useEffect(() => {
+    if (phase !== 'spin') return;
+
     setRevealed(false);
     setIsSpinning(false);
     setTranslateX(0);
@@ -99,12 +113,10 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
       setTranslateX(targetX);
       startTime = performance.now();
 
-      // Drive authentic decelerating CS2 tick audio synchronized with cubic-bezier ease-out
       const tickLoop = (now: number) => {
         if (finished) return;
         const elapsed = now - startTime;
         const t = Math.min(1, elapsed / SPIN_DURATION_MS);
-        // Smooth approximation of cubic-bezier(0.08, 0.85, 0.14, 1)
         const eased = 1 - Math.pow(1 - t, 3.6);
         const currentX = targetX * eased;
         const idx = Math.floor((centerOffset - currentX + CARD_WIDTH / 2) / CARD_STRIDE);
@@ -123,7 +135,7 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
       finished = true;
       setIsSpinning(false);
       setRevealed(true);
-      sound.eventReveal(winner.rarity);
+      sound.eventReveal();
     }, SPIN_DURATION_MS + 220);
 
     return () => {
@@ -132,27 +144,35 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
       clearTimeout(doneTimer);
       cancelAnimationFrame(rafId);
     };
-  }, [pendingEvent.id, jitterPx, winner.rarity]);
+  }, [phase, pendingEvent.id, jitterPx]);
 
-  const rarityMeta = EVENT_RARITY_META[winner.rarity];
+  if (phase === 'announce') {
+    return (
+      <div className="event-roulette-backdrop" role="dialog" aria-modal="true">
+        <div className="event-announce-shell">
+          <div className="event-roulette-badge">🎁 MỐC NƯỚC {pendingEvent.moveNumber}</div>
+          <div className="event-announce-icon">⚡</div>
+          <h2 className="event-announce-title">CÓ SỰ KIỆN EVENT!</h2>
+          <p className="event-announce-sub">
+            Chuẩn bị quay ngẫu nhiên Event cân bằng cho cả hai bên...
+          </p>
+          <div className="event-announce-countdown">{countdown}</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="event-roulette-backdrop" role="dialog" aria-modal="true">
       <div
-        className="event-roulette-shell"
-        style={{
-          borderColor: revealed ? rarityMeta.color : 'rgba(255,255,255,0.14)',
-          boxShadow: revealed
-            ? `0 0 48px ${rarityMeta.glow}, 0 24px 60px rgba(0,0,0,0.85)`
-            : '0 24px 60px rgba(0,0,0,0.85)',
-        }}
+        className={`event-roulette-shell${revealed ? ' revealed' : ''}`}
       >
         <div className="event-roulette-header">
           <div className="event-roulette-badge">
             🎁 MỐC NƯỚC {pendingEvent.moveNumber}
           </div>
           <h2 className="event-roulette-title">
-            {revealed ? 'EVENT ĐÃ XUẤT HIỆN!' : 'ĐANG QUAY HÒM EVENT...'}
+            {revealed ? 'EVENT ĐÃ XUẤT HIỆN!' : 'ĐANG QUAY EVENT...'}
           </h2>
           <p className="event-roulette-sub">
             Cân bằng cho cả hai bên • Làm ván đấu kịch tính hơn
@@ -182,7 +202,6 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
             }}
           >
             {reel.map((ev, idx) => {
-              const meta = EVENT_RARITY_META[ev.rarity];
               const isWinCard = revealed && idx === WINNER_INDEX;
               return (
                 <div
@@ -191,17 +210,11 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
                   style={{
                     width: `${CARD_WIDTH}px`,
                     minWidth: `${CARD_WIDTH}px`,
-                    background: `linear-gradient(180deg, rgba(30,29,27,0.96) 0%, ${meta.bg} 100%)`,
-                    borderBottomColor: meta.color,
-                    boxShadow: isWinCard ? `0 0 26px ${meta.glow}` : undefined,
                   }}
                 >
-                  <div className="event-card-rarity-strip" style={{ background: meta.color }} />
+                  <div className="event-card-rarity-strip" />
                   <div className="event-card-icon">{ev.icon}</div>
                   <div className="event-card-name">{ev.name}</div>
-                  <div className="event-card-rarity" style={{ color: meta.color }}>
-                    {meta.label}
-                  </div>
                 </div>
               );
             })}
@@ -212,27 +225,13 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
         <div className={`event-reveal-panel${revealed ? ' show' : ''}`}>
           {revealed && (
             <>
-              <div
-                className="event-reveal-pill"
-                style={{
-                  color: rarityMeta.color,
-                  borderColor: rarityMeta.color,
-                  background: rarityMeta.bg,
-                }}
-              >
-                {winner.icon} {rarityMeta.label.toUpperCase()}
-              </div>
-              <h3 className="event-reveal-name" style={{ color: rarityMeta.color }}>
-                {winner.name}
-              </h3>
+              <div className="event-reveal-pill">{winner.icon} EVENT TOÀN CỤC</div>
+              <h3 className="event-reveal-name">{winner.name}</h3>
               <p className="event-reveal-desc">{winner.description}</p>
               {canConfirm ? (
                 <button
                   type="button"
                   className="event-confirm-btn"
-                  style={{
-                    background: `linear-gradient(135deg, ${rarityMeta.color}, #81b64c)`,
-                  }}
                   onClick={onConfirm}
                 >
                   Áp dụng Event & Tiếp tục

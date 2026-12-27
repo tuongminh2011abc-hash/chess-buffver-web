@@ -20,7 +20,7 @@ export type StalemateRole =
 
 export interface SkillEngineContext {
   opposite: (color: Color) => Color;
-  inBounds: (r: number, c: number) => boolean;
+  inBounds: (r: number, c: number, size?: number) => boolean;
   findKing: (board: Board, color: Color) => Pos | null;
   isSquareAttacked: (
     board: Board,
@@ -125,6 +125,16 @@ export interface SkillEngineContext {
     instanceId: string,
     target: Pos
   ) => GameState;
+  executePieceFusion: (
+    state: GameState,
+    instanceId: string,
+    basePos: Pos,
+    materialPos: Pos
+  ) => GameState;
+  canFusePieces: (
+    p1: NonNullable<Board[number][number]>,
+    p2: NonNullable<Board[number][number]>
+  ) => boolean;
 }
 
 export interface EmergencySkillResult {
@@ -166,9 +176,10 @@ function findPositions(
   board: Board,
   predicate: (piece: NonNullable<Board[number][number]>, r: number, c: number) => boolean
 ): Pos[] {
+  const size = board.length;
   const out: Pos[] = [];
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const p = board[r][c];
       if (p && predicate(p, r, c)) out.push({ r, c });
     }
@@ -177,9 +188,10 @@ function findPositions(
 }
 
 function findEmptySquares(board: Board): Pos[] {
+  const size = board.length;
   const out: Pos[] = [];
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       if (!board[r][c]) out.push({ r, c });
     }
   }
@@ -224,15 +236,16 @@ function getPieceStepSpec(
     ctx: SkillEngineContext,
     requireUnlocksMove: boolean
   ): { from: Pos; to: Pos } | null => {
+    const size = state.board.length;
     const color = state.turn;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
         const p = state.board[r][c];
         if (!p || p.color !== color || p.type !== targetType) continue;
         for (const [dr, dc] of offsets) {
           const nr = r + dr;
           const nc = c + dc;
-          if (!ctx.inBounds(nr, nc) || state.board[nr][nc]) continue;
+          if (!ctx.inBounds(nr, nc, size) || state.board[nr][nc]) continue;
           if (!requireUnlocksMove || costsTurn) {
             return { from: { r, c }, to: { r: nr, c: nc } };
           }
@@ -407,13 +420,14 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_double_step: {
     stalemateRole: 'unlocks_move',
     getUnavailableReason: (state, ctx) => {
+      const size = state.board.length;
       const dir = state.turn === 'w' ? -1 : 1;
       const found = findPositions(
         state.board,
         (p, r, c) =>
           p.color === state.turn &&
           p.type === 'p' &&
-          ctx.inBounds(r + dir, c) &&
+          ctx.inBounds(r + dir, c, size) &&
           !state.board[r + dir][c]
       );
       return found.length > 0
@@ -421,13 +435,14 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
         : '⚠️ Không có quân Tốt nào có ô trống ngay phía trước!';
     },
     canEscapeStalemate: (state, ctx) => {
+      const size = state.board.length;
       const dir = state.turn === 'w' ? -1 : 1;
       const found = findPositions(
         state.board,
         (p, r, c) =>
           p.color === state.turn &&
           p.type === 'p' &&
-          ctx.inBounds(r + dir, c) &&
+          ctx.inBounds(r + dir, c, size) &&
           !state.board[r + dir][c]
       );
       for (const from of found) {
@@ -439,13 +454,14 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return false;
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
+      const size = state.board.length;
       const dir = state.turn === 'w' ? -1 : 1;
       const found = findPositions(
         state.board,
         (p, r, c) =>
           p.color === state.turn &&
           p.type === 'p' &&
-          ctx.inBounds(r + dir, c) &&
+          ctx.inBounds(r + dir, c, size) &&
           !state.board[r + dir][c]
       );
       for (const from of found) {
@@ -472,15 +488,16 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_diagonal_step: {
     stalemateRole: 'unlocks_move',
     getUnavailableReason: (state, ctx) => {
+      const size = state.board.length;
       const offsets = getPawnDirOffsets(state.turn, [-1, 1]);
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
           if (
             p &&
             p.color === state.turn &&
             p.type === 'p' &&
-            offsets.some(([dr, dc]) => ctx.inBounds(r + dr, c + dc) && !state.board[r + dr][c + dc])
+            offsets.some(([dr, dc]) => ctx.inBounds(r + dr, c + dc, size) && !state.board[r + dr][c + dc])
           ) {
             return null;
           }
@@ -489,15 +506,16 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return '⚠️ Không có quân Tốt nào có ô trống chéo phía trước!';
     },
     canEscapeStalemate: (state, ctx) => {
+      const size = state.board.length;
       const offsets = getPawnDirOffsets(state.turn, [-1, 1]);
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'p') continue;
           for (const [dr, dc] of offsets) {
             const nr = r + dr;
             const nc = c + dc;
-            if (!ctx.inBounds(nr, nc) || state.board[nr][nc]) continue;
+            if (!ctx.inBounds(nr, nc, size) || state.board[nr][nc]) continue;
             const sim = simulateBoardStep(state, { r, c }, { r: nr, c: nc });
             if (!isSimInCheck(sim, state.turn, ctx) && ctx.getLegalMovesForGame(sim).length > 0) {
               return true;
@@ -508,15 +526,16 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return false;
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
+      const size = state.board.length;
       const offsets = getPawnDirOffsets(state.turn, [-1, 1]);
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'p') continue;
           for (const [dr, dc] of offsets) {
             const nr = r + dr;
             const nc = c + dc;
-            if (!ctx.inBounds(nr, nc) || state.board[nr][nc]) continue;
+            if (!ctx.inBounds(nr, nc, size) || state.board[nr][nc]) continue;
             const sim = simulateBoardStep(state, { r, c }, { r: nr, c: nc });
             if (!isSimInCheck(sim, state.turn, ctx) && ctx.getLegalMovesForGame(sim).length > 0) {
               return {
@@ -566,7 +585,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
           const nr = kingPos.r + dr;
           const nc = kingPos.c + dc;
           if (
-            ctx.inBounds(nr, nc) &&
+            ctx.inBounds(nr, nc, state.board.length) &&
             !state.board[nr][nc] &&
             !ctx.isSquareAttacked(state.board, { r: nr, c: nc }, enemy, state)
           ) {
@@ -586,7 +605,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
           const nr = kingPos.r + dr;
           const nc = kingPos.c + dc;
           if (
-            ctx.inBounds(nr, nc) &&
+            ctx.inBounds(nr, nc, state.board.length) &&
             !state.board[nr][nc] &&
             !ctx.isSquareAttacked(state.board, { r: nr, c: nc }, enemy, state)
           ) {
@@ -609,7 +628,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
           const nr = kingPos.r + dr;
           const nc = kingPos.c + dc;
           if (
-            ctx.inBounds(nr, nc) &&
+            ctx.inBounds(nr, nc, state.board.length) &&
             !state.board[nr][nc] &&
             !ctx.isSquareAttacked(state.board, { r: nr, c: nc }, enemy, state)
           ) {
@@ -638,13 +657,14 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_sidestep: {
     stalemateRole: 'turn_move',
     getUnavailableReason: (state, ctx) => {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      const size = state.board.length;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'p') continue;
           if (
-            (ctx.inBounds(r, c - 1) && !state.board[r][c - 1]) ||
-            (ctx.inBounds(r, c + 1) && !state.board[r][c + 1])
+            (ctx.inBounds(r, c - 1, size) && !state.board[r][c - 1]) ||
+            (ctx.inBounds(r, c + 1, size) && !state.board[r][c + 1])
           ) {
             return null;
           }
@@ -653,12 +673,13 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return '⚠️ Không có quân Tốt nào có ô trống ngay bên trái hoặc phải!';
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      const size = state.board.length;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'p') continue;
           for (const dc of [-1, 1]) {
-            if (ctx.inBounds(r, c + dc) && !state.board[r][c + dc]) {
+            if (ctx.inBounds(r, c + dc, size) && !state.board[r][c + dc]) {
               return {
                 nextState: ctx.executePawnSidestep(
                   state,
@@ -679,13 +700,14 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_forward_capture: {
     stalemateRole: 'turn_move',
     getUnavailableReason: (state, ctx) => {
+      const size = state.board.length;
       const dir = state.turn === 'w' ? -1 : 1;
       const enemy = ctx.opposite(state.turn);
       const enemyHasRookArmor = state.buffs[enemy].some((b) => b.defId === 'rook_armor');
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p' || !ctx.inBounds(r + dir, c)) {
+          if (!p || p.color !== state.turn || p.type !== 'p' || !ctx.inBounds(r + dir, c, size)) {
             continue;
           }
           const t = state.board[r + dir][c];
@@ -697,14 +719,15 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return '⚠️ Không có quân Tốt nào có quân địch ngay phía trước!';
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
+      const size = state.board.length;
       const dir = state.turn === 'w' ? -1 : 1;
       const enemy = ctx.opposite(state.turn);
       const enemyHasRookArmor = state.buffs[enemy].some((b) => b.defId === 'rook_armor');
       let best: { from: Pos; to: Pos; val: number } | null = null;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p' || !ctx.inBounds(r + dir, c)) {
+          if (!p || p.color !== state.turn || p.type !== 'p' || !ctx.inBounds(r + dir, c, size)) {
             continue;
           }
           const t = state.board[r + dir][c];
@@ -727,15 +750,17 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_revive: {
     stalemateRole: 'turn_move',
     getUnavailableReason: (state) => {
-      const startRow = state.turn === 'w' ? 6 : 1;
-      for (let c = 0; c < 8; c++) {
+      const size = state.board.length;
+      const startRow = state.turn === 'w' ? size - 2 : 1;
+      for (let c = 0; c < size; c++) {
         if (!state.board[startRow][c]) return null;
       }
-      return '⚠️ Hàng xuất phát (hàng 2/7) không còn ô trống để hồi sinh Tốt!';
+      return '⚠️ Hàng xuất phát không còn ô trống để hồi sinh Tốt!';
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
-      const startRow = state.turn === 'w' ? 6 : 1;
-      for (let c = 0; c < 8; c++) {
+      const size = state.board.length;
+      const startRow = state.turn === 'w' ? size - 2 : 1;
+      for (let c = 0; c < size; c++) {
         if (!state.board[startRow][c]) {
           return {
             nextState: ctx.executePawnRevive(state, instanceId, { r: startRow, c }),
@@ -950,8 +975,8 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   knight_double_jump: {
     stalemateRole: 'turn_move',
     getUnavailableReason: (state, ctx) => {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < state.board.length; r++) {
+        for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'n') continue;
           const firstJumps = ctx.getKnightJumpTargets(state.board, { r, c }, state.turn, false);
@@ -969,8 +994,8 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return '⚠️ Không có Mã nào có thể nhảy 2 bước hợp lệ!';
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < state.board.length; r++) {
+        for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'n') continue;
           const mids = ctx.getKnightJumpTargets(state.board, { r, c }, state.turn, false);
@@ -1027,8 +1052,8 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   rook_rampage: {
     stalemateRole: 'turn_move',
     getUnavailableReason: (state, ctx) => {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < state.board.length; r++) {
+        for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
           if (
             p &&
@@ -1044,8 +1069,8 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
       let best: { rook: Pos; target: Pos; val: number } | null = null;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < state.board.length; r++) {
+        for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || p.type !== 'r') continue;
           for (const t of ctx.getRookRampageTargets(state.board, { r, c }, state.turn)) {
@@ -1103,6 +1128,49 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
         ),
         label: BUFF_CATALOG.queen_blink.name,
       };
+    },
+  },
+  piece_fusion: {
+    stalemateRole: 'turn_move',
+    getUnavailableReason: (state, ctx) => {
+      const allies = findPositions(
+        state.board,
+        (p) => p.color === state.turn && p.type !== 'k'
+      );
+      for (let i = 0; i < allies.length; i++) {
+        const p1 = state.board[allies[i].r][allies[i].c];
+        if (!p1) continue;
+        for (let j = i + 1; j < allies.length; j++) {
+          const p2 = state.board[allies[j].r][allies[j].c];
+          if (p2 && ctx.canFusePieces(p1, p2)) return null;
+        }
+      }
+      return '⚠️ Cần ít nhất 2 quân đồng minh hợp lệ để Dung Hợp (trừ Vua; Hậu chỉ ghép với Mã)!';
+    },
+    pickEmergencyAction: (state, instanceId, ctx) => {
+      const allies = findPositions(
+        state.board,
+        (p) => p.color === state.turn && p.type !== 'k'
+      );
+      for (let i = 0; i < allies.length; i++) {
+        const p1 = state.board[allies[i].r][allies[i].c];
+        if (!p1) continue;
+        for (let j = i + 1; j < allies.length; j++) {
+          const p2 = state.board[allies[j].r][allies[j].c];
+          if (p2 && ctx.canFusePieces(p1, p2)) {
+            return {
+              nextState: ctx.executePieceFusion(
+                state,
+                instanceId,
+                allies[i],
+                allies[j]
+              ),
+              label: BUFF_CATALOG.piece_fusion.name,
+            };
+          }
+        }
+      }
+      return null;
     },
   },
 };

@@ -25,6 +25,16 @@ export interface StockfishAnalysisResult {
 const FILES = 'abcdefgh';
 
 export function stateToFen(state: GameState): string | null {
+  // Standard Stockfish only supports 8x8 standard boards without Kings missing, fused pieces, or gift boxes
+  if (state.board.length !== 8) {
+    return null;
+  }
+  if ((state.giftBoxes?.length ?? 0) > 0) {
+    return null;
+  }
+  if (state.board.some((row) => row.some((p) => p?.fusionTypes && p.fusionTypes.length > 1))) {
+    return null;
+  }
   // Standard Stockfish crashes or refuses FENs missing either King
   if (!findKing(state.board, 'w') || !findKing(state.board, 'b')) {
     return null;

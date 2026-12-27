@@ -22,6 +22,7 @@ const PIECE_TYPES: PieceType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 
 const TIER_FILTERS: { id: 'all' | BuffTier; label: string }[] = [
   { id: 'all', label: 'Tất cả' },
+  { id: 'special', label: 'Đặc biệt' },
   { id: 'ultimate', label: 'Tối thượng' },
   { id: 'rare', label: 'Cao cấp' },
   { id: 'uncommon', label: 'Trung cấp' },
@@ -29,6 +30,7 @@ const TIER_FILTERS: { id: 'all' | BuffTier; label: string }[] = [
 ];
 
 const TIER_ORDER: Record<BuffTier, number> = {
+  special: -1,
   ultimate: 0,
   rare: 1,
   uncommon: 2,

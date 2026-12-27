@@ -1,68 +1,26 @@
-import { BUFF_CATALOG, getRandomBuffForTier, hasBuff } from './buffs';
+import { BUFF_CATALOG, hasBuff } from './buffs';
 import type {
   Board,
   BuffId,
   Color,
   EventDef,
   EventId,
-  EventRarity,
   GameState,
+  GiftBox,
   PendingEventState,
   Pos,
 } from './types';
 
 export const EVENT_TRIGGER_INTERVAL = 15;
 
-export const EVENT_RARITY_META: Record<
-  EventRarity,
-  { label: string; color: string; bg: string; glow: string; weight: number }
-> = {
-  common: {
-    label: 'Phổ thông',
-    color: '#4b69ff',
-    bg: 'rgba(75, 105, 255, 0.16)',
-    glow: 'rgba(75, 105, 255, 0.55)',
-    weight: 30,
-  },
-  uncommon: {
-    label: 'Hiếm vừa',
-    color: '#8847ff',
-    bg: 'rgba(136, 71, 255, 0.18)',
-    glow: 'rgba(136, 71, 255, 0.6)',
-    weight: 24,
-  },
-  rare: {
-    label: 'Hiếm',
-    color: '#d32ce6',
-    bg: 'rgba(211, 44, 230, 0.18)',
-    glow: 'rgba(211, 44, 230, 0.6)',
-    weight: 20,
-  },
-  epic: {
-    label: 'Sử thi',
-    color: '#eb4b4b',
-    bg: 'rgba(235, 75, 75, 0.18)',
-    glow: 'rgba(235, 75, 75, 0.65)',
-    weight: 16,
-  },
-  legendary: {
-    label: 'Huyền thoại',
-    color: '#ffd700',
-    bg: 'rgba(255, 215, 0, 0.18)',
-    glow: 'rgba(255, 215, 0, 0.72)',
-    weight: 10,
-  },
-};
-
 /**
- * Symmetric, balanced event catalog (15 initial events).
- * Every event affects both sides fairly so neither side gets an unfair advantage.
+ * Symmetric, balanced Event catalog (no rarity labels).
+ * Every event affects both sides fairly so neither side gets an unfair edge.
  */
 export const EVENT_CATALOG: Record<EventId, EventDef> = {
   pawn_march: {
     id: 'pawn_march',
     name: 'Lùi Quân Toàn Cục',
-    rarity: 'common',
     icon: '↩️',
     shortDesc: 'Toàn bộ Tốt trên bàn cờ được đi lùi 1 ô',
     description:
@@ -71,7 +29,6 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
   double_sprint: {
     id: 'double_sprint',
     name: 'Thần Tốc Song Phương',
-    rarity: 'common',
     icon: '⚡',
     shortDesc: 'Cả hai bên nhận 1 lượt Tốt đi 2 ô',
     description:
@@ -80,7 +37,6 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
   supply_reroll: {
     id: 'supply_reroll',
     name: 'Tiếp Tế Lượt Đổi',
-    rarity: 'common',
     icon: '🎲',
     shortDesc: 'Cả hai bên nhận thêm +2 lượt đổi Buff',
     description:
@@ -89,34 +45,38 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
   pawn_rebirth: {
     id: 'pawn_rebirth',
     name: 'Mầm Sống Hồi Sinh',
-    rarity: 'common',
     icon: '🌱',
     shortDesc: 'Mỗi bên hồi sinh 1 Tốt ở hàng xuất phát',
     description:
-      'Cả Trắng và Đen đều nhận 1 quân Tốt mới tại một ô trống ngẫu nhiên trên hàng xuất phát (hàng 2 / hàng 7).',
+      'Cả Trắng và Đen đều nhận 1 quân Tốt mới tại một ô trống ngẫu nhiên trên hàng xuất phát.',
   },
   mutual_common_gift: {
     id: 'mutual_common_gift',
-    name: 'Kho Báu Sơ Cấp',
-    rarity: 'uncommon',
-    icon: '📦',
-    shortDesc: 'Cả hai bên nhận 1 Buff Sơ cấp ngẫu nhiên',
+    name: 'Kho Báu Trung Cấp',
+    icon: '🎁',
+    shortDesc: 'Xuất hiện 1 hộp quà Buff Trung cấp trên bàn cờ',
     description:
-      'Trắng và Đen đồng thời được trao ngẫu nhiên 1 Buff cấp Sơ cấp (ưu tiên Buff chưa sở hữu).',
+      'Thả 1 hộp quà Trung cấp vào ô trống trên bàn cờ. Ai đưa quân vào ăn hộp quà trước sẽ được chọn 1 Buff Trung cấp!',
+  },
+  mutual_uncommon_gift: {
+    id: 'mutual_uncommon_gift',
+    name: 'Kho Báu Tối Thượng',
+    icon: '👑',
+    shortDesc: 'Xuất hiện 1 hộp quà Buff Tối thượng (ngẫu nhiên)',
+    description:
+      'Thả 1 hộp quà Tối thượng vào ô trống trên bàn cờ. Ai ăn hộp quà trước sẽ nhận NGẪU NHIÊN 1 Buff Tối thượng (không được chọn)!',
   },
   mutual_freeze_center: {
     id: 'mutual_freeze_center',
     name: 'Sương Giá Trung Tâm',
-    rarity: 'uncommon',
     icon: '❄️',
-    shortDesc: 'Đóng băng mọi quân (trừ Vua) ở 4 ô trung tâm',
+    shortDesc: 'Đóng băng hàng 4 & 5 (trừ cột a và h)',
     description:
-      'Tất cả quân cờ (trừ Vua) đang đứng trên d4, d5, e4, e5 bị đóng băng trong 1 lượt.',
+      'Tất cả quân cờ (trừ Vua) đang đứng trên hàng 4 và hàng 5 (trừ cột ngoài cùng a và h) bị đóng băng trong 1 lượt.',
   },
   mutual_pawn_shield: {
     id: 'mutual_pawn_shield',
     name: 'Đồng Tâm Chi Viện',
-    rarity: 'uncommon',
     icon: '🤝',
     shortDesc: 'Cả hai bên nhận nội tại Tốt Đồng Tâm',
     description:
@@ -125,63 +85,48 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
   swap_wings: {
     id: 'swap_wings',
     name: 'Đảo Cánh Gương',
-    rarity: 'rare',
     icon: '🪞',
     shortDesc: 'Lật đối xứng toàn bộ bàn cờ trái ↔ phải',
     description:
-      'Toàn bộ bàn cờ bị lật gương theo chiều ngang (cột a↔h, b↔g, c↔f, d↔e). Quyền nhập thành bị hủy bỏ.',
+      'Toàn bộ bàn cờ bị lật gương theo chiều ngang. Quyền nhập thành bị hủy bỏ.',
   },
   no_capture_truce: {
     id: 'no_capture_truce',
     name: 'Hiệp Ước Đình Chiến',
-    rarity: 'rare',
     icon: '🕊️',
-    shortDesc: 'Cấm ăn quân trong 2 vòng nước kế tiếp',
+    shortDesc: 'Cấm ăn quân trong 3 nước mỗi bên',
     description:
-      'Trong 4 nửa nước (2 nước mỗi bên) tiếp theo, cả hai bên không được ăn quân (trừ khi không còn nước nào khác).',
-    durationPlies: 4,
+      'Trong 6 nửa nước (3 nước mỗi bên) tiếp theo, cả hai bên không được ăn quân (trừ khi không còn nước nào khác).',
+    durationPlies: 6,
   },
   swift_winds: {
     id: 'swift_winds',
     name: 'Áp Lực Trọng Trường',
-    rarity: 'rare',
     icon: '🌀',
-    shortDesc: 'Quân trượt chỉ đi tối đa 3 ô (2 vòng)',
+    shortDesc: 'Quân trượt chỉ đi tối đa 3 ô (4 nước mỗi bên)',
     description:
-      'Trong 4 nửa nước (2 nước mỗi bên) tiếp theo, Tượng, Xe và Hậu chỉ di chuyển được tối đa 3 ô mỗi nước.',
-    durationPlies: 4,
+      'Trong 8 nửa nước (4 nước mỗi bên) tiếp theo, Tượng, Xe và Hậu chỉ di chuyển được tối đa 3 ô mỗi nước.',
+    durationPlies: 8,
   },
   knight_swap_all: {
     id: 'knight_swap_all',
     name: 'Hoán Đổi Kỵ Sĩ',
-    rarity: 'epic',
     icon: '🔁',
     shortDesc: 'Mọi quân Mã ↔ Tượng đổi loại cho nhau',
     description:
       'Tất cả quân Mã trên bàn cờ biến thành Tượng, và tất cả quân Tượng biến thành Mã cho cả hai bên.',
   },
-  mutual_uncommon_gift: {
-    id: 'mutual_uncommon_gift',
-    name: 'Kho Báu Trung Cấp',
-    rarity: 'epic',
-    icon: '🎁',
-    shortDesc: 'Cả hai bên nhận 1 Buff Trung cấp ngẫu nhiên',
-    description:
-      'Trắng và Đen đồng thời được trao ngẫu nhiên 1 Buff cấp Trung cấp (ưu tiên Buff chưa sở hữu).',
-  },
   meteor_rain_pawns: {
     id: 'meteor_rain_pawns',
     name: 'Mưa Thiên Thạch',
-    rarity: 'epic',
     icon: '☄️',
-    shortDesc: 'Phá hủy 1 Tốt ngẫu nhiên của mỗi bên',
+    shortDesc: 'Thả thiên thạch ngẫu nhiên vào 4 ô (trừ Vua & Hậu)',
     description:
-      'Một cơn mưa thiên thạch rơi xuống phá hủy ngẫu nhiên 1 quân Tốt của Trắng và 1 quân Tốt của Đen (nếu cả hai còn Tốt).',
+      'Chọn ngẫu nhiên 4 ô trên bàn cờ (bỏ qua ô có Vua và Hậu) để thả thiên thạch xuống. Quân đứng tại đó bị phá hủy; ô trống thì không trúng gì!',
   },
   mutual_double_turn: {
     id: 'mutual_double_turn',
     name: 'Thời Không Gia Tốc',
-    rarity: 'legendary',
     icon: '⏩',
     shortDesc: 'Cả hai bên nhận 1 Buff Lượt Kép',
     description:
@@ -190,11 +135,26 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
   chaos_swap_pair: {
     id: 'chaos_swap_pair',
     name: 'Hoán Vị Bí Ẩn',
-    rarity: 'legendary',
     icon: '✨',
     shortDesc: 'Đổi chỗ 1 cặp quân ngẫu nhiên mỗi bên',
     description:
       'Trắng và Đen mỗi bên bị hoán đổi vị trí ngẫu nhiên giữa 2 quân cờ đồng minh (không tính Vua).',
+  },
+  expand_board_9x9: {
+    id: 'expand_board_9x9',
+    name: 'Mở Rộng Chiến Trường',
+    icon: '📐',
+    shortDesc: 'Mở rộng bàn cờ từ 8×8 lên 9×9',
+    description:
+      'Chiến trường phình to từ 8×8 lên 9×9: thêm 1 hàng trống ở chính giữa (giữ cân bằng cho 2 bên) và 1 cột mới bên phải (cột i)!',
+  },
+  mutual_fusion_gift: {
+    id: 'mutual_fusion_gift',
+    name: 'Dung Hợp Song Phương',
+    icon: '🧬',
+    shortDesc: 'Mỗi bên nhận 1 Buff Đặc biệt: Dung Hợp',
+    description:
+      'Cả Trắng và Đen đều nhận 1 Buff Đặc biệt (độc quyền Event) Dung Hợp: hợp thể 2 quân đồng minh (trừ Vua; Hậu chỉ ghép với Mã).',
   },
 };
 
@@ -204,27 +164,27 @@ export function getEventDef(id: EventId): EventDef {
   return EVENT_CATALOG[id];
 }
 
-export function rollRandomEvent(excludeLastId?: EventId): EventDef {
-  const pool = excludeLastId
-    ? ALL_EVENTS.filter((e) => e.id !== excludeLastId)
-    : ALL_EVENTS;
-  const totalWeight = pool.reduce(
-    (sum, ev) => sum + EVENT_RARITY_META[ev.rarity].weight,
-    0
-  );
-  let r = Math.random() * totalWeight;
-  for (const ev of pool) {
-    r -= EVENT_RARITY_META[ev.rarity].weight;
-    if (r <= 0) return ev;
+export function rollRandomEvent(
+  excludeLastId?: EventId,
+  boardSize = 8
+): EventDef {
+  let pool = ALL_EVENTS;
+  if (boardSize >= 9) {
+    pool = pool.filter((e) => e.id !== 'expand_board_9x9');
   }
-  return pool[pool.length - 1];
+  if (excludeLastId) {
+    const filtered = pool.filter((e) => e.id !== excludeLastId);
+    if (filtered.length > 0) pool = filtered;
+  }
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 export function createPendingEvent(
   moveNumber: number,
-  excludeLastId?: EventId
+  excludeLastId?: EventId,
+  boardSize = 8
 ): PendingEventState {
-  const winner = rollRandomEvent(excludeLastId);
+  const winner = rollRandomEvent(excludeLastId, boardSize);
   return {
     id: `evt_${moveNumber}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     moveNumber,
@@ -241,7 +201,6 @@ function pickOne<T>(arr: T[]): T {
 }
 
 function addBuffInstance(
-  state: GameState,
   buffs: GameState['buffs'],
   color: Color,
   defId: BuffId
@@ -252,11 +211,35 @@ function addBuffInstance(
     defId,
     ...(def.maxUses !== undefined ? { usesLeft: def.maxUses } : {}),
   });
-  return state;
+}
+
+function pickGiftBoxSquare(board: Board, existing: GiftBox[]): Pos | null {
+  const size = board.length;
+  const occupiedGift = new Set(existing.map((g) => `${g.r},${g.c}`));
+  const midLow = Math.floor((size - 1) / 2) - 1;
+  const midHigh = Math.ceil((size - 1) / 2) + 1;
+  const centerEmpties: Pos[] = [];
+  const allEmpties: Pos[] = [];
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (board[r][c] || occupiedGift.has(`${r},${c}`)) continue;
+      allEmpties.push({ r, c });
+      if (r >= midLow && r <= midHigh && c >= 1 && c <= size - 2) {
+        centerEmpties.push({ r, c });
+      }
+    }
+  }
+  const pool = centerEmpties.length > 0 ? centerEmpties : allEmpties;
+  return pool.length > 0 ? pickOne(pool) : null;
+}
+
+function posToAlg(pos: Pos, size: number): string {
+  const files = 'abcdefghi';
+  return `${files[pos.c] ?? '?'}${size - pos.r}`;
 }
 
 /**
- * Purely applies a resolved EventDef to GameState (board, buffs, activeEvent, history).
+ * Purely applies a resolved EventDef to GameState.
  * Caller runs `refreshCheckAndStatus` afterward so check/stalemate stay consistent.
  */
 export function applyEventEffect(
@@ -266,6 +249,7 @@ export function applyEventEffect(
 ): { state: GameState; summary: string } {
   const def = EVENT_CATALOG[eventId];
   let board = cloneBoardLocal(state.board);
+  let size = board.length;
   const buffs: GameState['buffs'] = {
     w: [...state.buffs.w],
     b: [...state.buffs.b],
@@ -278,14 +262,19 @@ export function applyEventEffect(
   let sanctifiedSquares = state.sanctifiedSquares
     ? state.sanctifiedSquares.map((s) => ({ ...s }))
     : undefined;
+  let giftBoxes: GiftBox[] = state.giftBoxes
+    ? state.giftBoxes.map((g) => ({ ...g }))
+    : [];
   let activeEvent = state.activeEvent ?? null;
+  let lastBoardExpandAt = state.lastBoardExpandAt ?? null;
+  let lastMeteorRain: GameState['lastMeteorRain'] = null;
   let summary = `${def.icon} Event: ${def.name} — ${def.shortDesc}`;
 
   switch (eventId) {
     case 'pawn_march': {
       let count = 0;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = board[r][c];
           if (p && p.type === 'p' && !p.canRetreat) {
             board[r][c] = { ...p, canRetreat: true };
@@ -310,9 +299,9 @@ export function applyEventEffect(
     case 'pawn_rebirth': {
       let spawned = 0;
       for (const color of ['w', 'b'] as Color[]) {
-        const startRow = color === 'w' ? 6 : 1;
+        const startRow = color === 'w' ? size - 2 : 1;
         const empties: number[] = [];
-        for (let c = 0; c < 8; c++) {
+        for (let c = 0; c < size; c++) {
           if (!board[startRow][c]) empties.push(c);
         }
         if (empties.length > 0) {
@@ -330,59 +319,73 @@ export function applyEventEffect(
     }
 
     case 'mutual_common_gift': {
-      const wPick = getRandomBuffForTier('common', buffs.w);
-      const bPick = getRandomBuffForTier('common', buffs.b);
-      addBuffInstance(state, buffs, 'w', wPick.id);
-      addBuffInstance(state, buffs, 'b', bPick.id);
-      summary = `${def.icon} ${def.name}: Trắng nhận ${wPick.name}, Đen nhận ${bPick.name}!`;
+      const sq = pickGiftBoxSquare(board, giftBoxes);
+      if (sq) {
+        giftBoxes.push({
+          id: `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          r: sq.r,
+          c: sq.c,
+          tier: 'uncommon',
+        });
+        summary = `${def.icon} ${def.name}: Hộp quà Trung cấp xuất hiện tại ${posToAlg(sq, size)}!`;
+      } else {
+        summary = `${def.icon} ${def.name}: Bàn cờ đã kín, không thể thả hộp quà!`;
+      }
       break;
     }
 
     case 'mutual_uncommon_gift': {
-      const wPick = getRandomBuffForTier('uncommon', buffs.w);
-      const bPick = getRandomBuffForTier('uncommon', buffs.b);
-      addBuffInstance(state, buffs, 'w', wPick.id);
-      addBuffInstance(state, buffs, 'b', bPick.id);
-      summary = `${def.icon} ${def.name}: Trắng nhận ${wPick.name}, Đen nhận ${bPick.name}!`;
+      const sq = pickGiftBoxSquare(board, giftBoxes);
+      if (sq) {
+        giftBoxes.push({
+          id: `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          r: sq.r,
+          c: sq.c,
+          tier: 'ultimate',
+        });
+        summary = `${def.icon} ${def.name}: Hộp quà Tối thượng (ngẫu nhiên) xuất hiện tại ${posToAlg(sq, size)}!`;
+      } else {
+        summary = `${def.icon} ${def.name}: Bàn cờ đã kín, không thể thả hộp quà!`;
+      }
       break;
     }
 
     case 'mutual_freeze_center': {
-      const centers: Pos[] = [
-        { r: 3, c: 3 },
-        { r: 3, c: 4 },
-        { r: 4, c: 3 },
-        { r: 4, c: 4 },
-      ];
+      // Ranks 4 & 5 (on 8x8: r=4, r=3; on 9x9: r=5, r=4), excluding files a (0) and h/last (size-1)
+      const rank4Row = size - 4;
+      const rank5Row = size - 5;
       let frozen = 0;
-      for (const { r, c } of centers) {
-        const p = board[r][c];
-        if (p && p.type !== 'k') {
-          board[r][c] = { ...p, frozenForTurns: Math.max(1, p.frozenForTurns ?? 0) };
-          frozen++;
+      for (const r of [rank5Row, rank4Row]) {
+        if (r < 0 || r >= size) continue;
+        for (let c = 1; c < size - 1; c++) {
+          const p = board[r][c];
+          if (p && p.type !== 'k') {
+            board[r][c] = { ...p, frozenForTurns: Math.max(1, p.frozenForTurns ?? 0) };
+            frozen++;
+          }
         }
       }
       summary =
         frozen > 0
-          ? `${def.icon} ${def.name}: Đã đóng băng ${frozen} quân ở trung tâm!`
-          : `${def.icon} ${def.name}: Trung tâm trống, không quân nào bị đóng băng!`;
+          ? `${def.icon} ${def.name}: Đã đóng băng ${frozen} quân trên dãy 4 & 5 (trừ cột biên)!`
+          : `${def.icon} ${def.name}: Không có quân nào trên dãy 4 & 5 (trừ cột biên)!`;
       break;
     }
 
     case 'mutual_pawn_shield': {
       for (const color of ['w', 'b'] as Color[]) {
         if (!hasBuff(buffs[color], 'pawn_rally')) {
-          addBuffInstance(state, buffs, color, 'pawn_rally');
+          addBuffInstance(buffs, color, 'pawn_rally');
         }
       }
       break;
     }
 
     case 'swap_wings': {
-      const flipped = Array.from({ length: 8 }, () => Array(8).fill(null)) as Board;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          flipped[r][7 - c] = board[r][c];
+      const flipped = Array.from({ length: size }, () => Array(size).fill(null)) as Board;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          flipped[r][size - 1 - c] = board[r][c];
         }
       }
       board = flipped;
@@ -390,16 +393,20 @@ export function applyEventEffect(
       enPassant = null;
       if (lastMove) {
         lastMove = {
-          from: { r: lastMove.from.r, c: 7 - lastMove.from.c },
-          to: { r: lastMove.to.r, c: 7 - lastMove.to.c },
+          from: { r: lastMove.from.r, c: size - 1 - lastMove.from.c },
+          to: { r: lastMove.to.r, c: size - 1 - lastMove.to.c },
         };
       }
       if (sanctifiedSquares) {
         sanctifiedSquares = sanctifiedSquares.map((sq) => ({
           ...sq,
-          c: 7 - sq.c,
+          c: size - 1 - sq.c,
         }));
       }
+      giftBoxes = giftBoxes.map((g) => ({
+        ...g,
+        c: size - 1 - g.c,
+      }));
       break;
     }
 
@@ -409,17 +416,16 @@ export function applyEventEffect(
         id: def.id,
         name: def.name,
         icon: def.icon,
-        rarity: def.rarity,
         description: def.shortDesc,
-        pliesLeft: def.durationPlies ?? 4,
+        pliesLeft: def.durationPlies ?? (eventId === 'no_capture_truce' ? 6 : 8),
       };
       break;
     }
 
     case 'knight_swap_all': {
       let swapped = 0;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = board[r][c];
           if (!p) continue;
           if (p.type === 'n') {
@@ -436,32 +442,44 @@ export function applyEventEffect(
     }
 
     case 'meteor_rain_pawns': {
-      const wPawns: Pos[] = [];
-      const bPawns: Pos[] = [];
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      const eligible: Pos[] = [];
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = board[r][c];
-          if (p?.type === 'p') {
-            if (p.color === 'w') wPawns.push({ r, c });
-            else bPawns.push({ r, c });
-          }
+          if (p && (p.type === 'k' || p.type === 'q')) continue;
+          if (p?.fusionTypes?.includes('q') || p?.fusionTypes?.includes('k')) continue;
+          eligible.push({ r, c });
         }
       }
-      if (wPawns.length > 0 && bPawns.length > 0) {
-        const wp = pickOne(wPawns);
-        const bp = pickOne(bPawns);
-        board[wp.r][wp.c] = null;
-        board[bp.r][bp.c] = null;
-        summary = `${def.icon} ${def.name}: Đã phá hủy 1 Tốt của mỗi bên!`;
-      } else {
-        summary = `${def.icon} ${def.name}: Một bên đã hết Tốt nên cơn mưa đi chệch!`;
+      // Shuffle & take 4 random squares (may be empty = miss)
+      for (let i = eligible.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [eligible[i], eligible[j]] = [eligible[j], eligible[i]];
       }
+      const hits = eligible.slice(0, Math.min(4, eligible.length));
+      const destroyed: string[] = [];
+      for (const h of hits) {
+        const p = board[h.r][h.c];
+        if (p) {
+          destroyed.push(posToAlg(h, size));
+          board[h.r][h.c] = null;
+        }
+      }
+      lastMeteorRain = {
+        id: `rain_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        targets: hits,
+      };
+      const hitLabels = hits.map((h) => posToAlg(h, size)).join(', ');
+      summary =
+        destroyed.length > 0
+          ? `${def.icon} ${def.name}: Rơi tại [${hitLabels}] — phá hủy ${destroyed.length} quân (${destroyed.join(', ')})!`
+          : `${def.icon} ${def.name}: Rơi tại [${hitLabels}] — may mắn không trúng quân nào!`;
       break;
     }
 
     case 'mutual_double_turn': {
-      addBuffInstance(state, buffs, 'w', 'double_turn');
-      addBuffInstance(state, buffs, 'b', 'double_turn');
+      addBuffInstance(buffs, 'w', 'double_turn');
+      addBuffInstance(buffs, 'b', 'double_turn');
       break;
     }
 
@@ -469,8 +487,8 @@ export function applyEventEffect(
       let pairs = 0;
       for (const color of ['w', 'b'] as Color[]) {
         const candidates: Pos[] = [];
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = board[r][c];
             if (p && p.color === color && p.type !== 'k') {
               candidates.push({ r, c });
@@ -492,12 +510,61 @@ export function applyEventEffect(
       summary = `${def.icon} ${def.name}: Đã hoán đổi ngẫu nhiên ${pairs} cặp quân!`;
       break;
     }
+
+    case 'expand_board_9x9': {
+      if (size < 9) {
+        const splitRow = Math.floor(size / 2); // 4 on 8x8: symmetric between Black & White halves
+        const newSize = 9;
+        const expanded: Board = Array.from({ length: newSize }, () =>
+          Array(newSize).fill(null)
+        );
+        for (let r = 0; r < size; r++) {
+          const dstR = r >= splitRow ? r + 1 : r;
+          for (let c = 0; c < size; c++) {
+            expanded[dstR][c] = board[r][c];
+          }
+        }
+        const shiftR = (r: number) => (r >= splitRow ? r + 1 : r);
+        board = expanded;
+        size = newSize;
+        if (enPassant) {
+          enPassant = { r: shiftR(enPassant.r), c: enPassant.c };
+        }
+        if (lastMove) {
+          lastMove = {
+            from: { r: shiftR(lastMove.from.r), c: lastMove.from.c },
+            to: { r: shiftR(lastMove.to.r), c: lastMove.to.c },
+          };
+        }
+        if (sanctifiedSquares) {
+          sanctifiedSquares = sanctifiedSquares.map((sq) => ({
+            ...sq,
+            r: shiftR(sq.r),
+          }));
+        }
+        giftBoxes = giftBoxes.map((g) => ({
+          ...g,
+          r: shiftR(g.r),
+        }));
+        lastBoardExpandAt = Date.now();
+        summary = `${def.icon} ${def.name}: Bàn cờ đã mở rộng lên 9×9 (thêm hàng giữa & cột i)!`;
+      }
+      break;
+    }
+
+    case 'mutual_fusion_gift': {
+      addBuffInstance(buffs, 'w', 'piece_fusion');
+      addBuffInstance(buffs, 'b', 'piece_fusion');
+      summary = `${def.icon} ${def.name}: Cả hai bên nhận 1 Buff Đặc biệt — Dung Hợp!`;
+      break;
+    }
   }
 
   return {
     state: {
       ...state,
       board,
+      boardSize: size,
       buffs,
       pawnSprintActive,
       rerollsLeft,
@@ -505,7 +572,10 @@ export function applyEventEffect(
       enPassant,
       lastMove,
       sanctifiedSquares,
+      giftBoxes,
       activeEvent,
+      lastBoardExpandAt,
+      lastMeteorRain,
       pendingEvent: null,
       lastEventMoveNumber: moveNumber,
       eventHistory: [...(state.eventHistory ?? []), { moveNumber, eventId }],

@@ -11,11 +11,14 @@ import type {
   PieceType,
 } from './types';
 
+export const CAPTURE_TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
+
 export const TIER_LIMITS: Record<BuffTier, number> = {
   common: 5,
   uncommon: 3,
   rare: 2,
   ultimate: 1,
+  special: 10,
 };
 
 export function emptyCaptureReq(): CaptureRequirements {
@@ -92,6 +95,12 @@ export const STANDARD_GAME_SETTINGS: GameSettings = {
         { pieces: ['n', 'b'], count: 1 },
       ],
     },
+    special: {
+      enabled: false,
+      max: 0,
+      requirements: emptyCaptureReq(),
+      conditionGroups: [],
+    },
   },
 };
 
@@ -122,6 +131,12 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
       requirements: { p: 0, n: 0, b: 0, r: 0, q: 1 },
       conditionGroups: [{ pieces: ['q'], count: 1 }],
     },
+    special: {
+      enabled: false,
+      max: 0,
+      requirements: emptyCaptureReq(),
+      conditionGroups: [],
+    },
   },
   maxRerolls: 3,
 };
@@ -131,6 +146,7 @@ export const TIER_LABELS: Record<BuffTier, string> = {
   uncommon: 'Trung cấp',
   rare: 'Cao cấp',
   ultimate: 'Tối thượng',
+  special: 'Đặc biệt',
 };
 
 export const TIER_SOURCE_LABEL: Record<BuffTier, string> = {
@@ -138,6 +154,7 @@ export const TIER_SOURCE_LABEL: Record<BuffTier, string> = {
   uncommon: 'Ăn Mã / Tượng',
   rare: 'Ăn Xe',
   ultimate: 'Ăn Hậu',
+  special: 'Độc quyền Event',
 };
 
 export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
@@ -487,6 +504,18 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     shortDesc: 'Hậu dịch chuyển tức thời tới ô trống bất kỳ',
     description: 'Chủ động (Tốn lượt): Hậu dịch chuyển tới 1 ô trống an toàn.',
     icon: '✨',
+  },
+  // === ĐẶC BIỆT (Special - Độc quyền Event) ===
+  piece_fusion: {
+    id: 'piece_fusion',
+    name: 'Dung Hợp',
+    tier: 'special',
+    kind: 'active',
+    costsTurn: true,
+    shortDesc: 'Dung hợp 2 quân đồng minh (trừ Vua; Hậu chỉ ghép Mã)',
+    description:
+      'Chủ động (Tốn lượt, độc quyền Event): Chọn 2 quân đồng minh bất kỳ (trừ Vua) để hợp thể thành 1 quân tại vị trí quân thứ nhất. Quân dung hợp sở hữu mọi nước đi của cả 2 quân, nhưng không được nhập thành và không được phong cấp. Hậu chỉ được phép dung hợp với Mã. Nếu dung hợp với Tượng đang đứng ô trắng/đen, quân đó chỉ đi chéo được khi đang đứng trên ô cùng màu đó.',
+    icon: '🧬',
   },
 };
 

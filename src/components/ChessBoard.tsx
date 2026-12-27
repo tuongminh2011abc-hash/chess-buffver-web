@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { Board, BuffId, Color, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
+import type { Board, BuffId, Color, GiftBox, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
 import { hasQueenFrenzySupport } from '../engine/chessEngine';
 import { computeVirtualPremoveState, getPremoveTargets, type PremoveEntry } from '../engine/premove';
 import { ChessPieceSvg } from './ChessPieces';
@@ -31,6 +31,9 @@ interface ChessBoardProps {
   queenFrenzyColors?: { w: boolean; b: boolean };
   ownedBuffIds?: { w: BuffId[]; b: BuffId[] };
   sanctifiedSquares?: { r: number; c: number; owner: Color }[];
+  giftBoxes?: GiftBox[];
+  boardExpandTrigger?: number | null;
+  meteorRain?: { id: string; targets: Pos[] } | null;
   isReviewMode: boolean;
   premoves?: PremoveEntry[];
   onCancelPremove?: () => void;
@@ -38,7 +41,15 @@ interface ChessBoardProps {
   premoveColor?: Color | null;
 }
 
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+const PIECE_NAMES_VI: Record<PieceType, string> = {
+  p: 'Tốt',
+  n: 'Mã',
+  b: 'Tượng',
+  r: 'Xe',
+  q: 'Hậu',
+  k: 'Vua',
+};
 
 function posEq(a: Pos | null | undefined, b: Pos | null | undefined): boolean {
   return !!a && !!b && a.r === b.r && a.c === b.c;
@@ -64,6 +75,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   queenFrenzyColors,
   ownedBuffIds,
   sanctifiedSquares,
+  giftBoxes = [],
+  boardExpandTrigger = null,
+  meteorRain = null,
   isReviewMode,
   premoves = [],
   onCancelPremove,
@@ -90,6 +104,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     squareSize: number;
   } | null>(null);
 
+  const boardSize = displayBoard.length || 8;
+  const [expandingAnim, setExpandingAnim] = useState(false);
+  const lastExpandRef = useRef<number | null>(null);
+  const [activeMeteorRainTargets, setActiveMeteorRainTargets] = useState<Pos[]>([]);
+  const lastRainIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (boardExpandTrigger && boardExpandTrigger !== lastExpandRef.current) {
+      lastExpandRef.current = boardExpandTrigger;
+      setExpandingAnim(true);
+      const t = setTimeout(() => setExpandingAnim(false), 1200);
+      return () => clearTimeout(t);
+    }
+  }, [boardExpandTrigger]);
+
+  useEffect(() => {
+    if (meteorRain && meteorRain.id !== lastRainIdRef.current) {
+      lastRainIdRef.current = meteorRain.id;
+      setActiveMeteorRainTargets(meteorRain.targets);
+      const t = setTimeout(() => setActiveMeteorRainTargets([]), 1600);
+      return () => clearTimeout(t);
+    }
+  }, [meteorRain]);
+
   useEffect(() => {
     if (!dragState) return;
     const handleMove = (e: PointerEvent) => {
@@ -98,11 +136,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     const handleUp = (e: PointerEvent) => {
       const rect = boardRef.current?.getBoundingClientRect();
       if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-        const colIdx = Math.min(7, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 8)));
-        const rowIdx = Math.min(7, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * 8)));
+        const colIdx = Math.min(boardSize - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * boardSize)));
+        const rowIdx = Math.min(boardSize - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * boardSize)));
         const to: Pos = {
-          r: flipped ? 7 - rowIdx : rowIdx,
-          c: flipped ? 7 - colIdx : colIdx,
+          r: flipped ? boardSize - 1 - rowIdx : rowIdx,
+          c: flipped ? boardSize - 1 - colIdx : colIdx,
         };
         if (!posEq(dragState.from, to)) {
           onPieceDrop(dragState.from, to);
@@ -116,10 +154,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [dragState, flipped, onPieceDrop]);
+  }, [dragState, flipped, onPieceDrop, boardSize]);
 
-  const displayRows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
-  const displayCols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const displayRows = useMemo(() => {
+    const arr = Array.from({ length: boardSize }, (_, i) => i);
+    return flipped ? [...arr].reverse() : arr;
+  }, [boardSize, flipped]);
+  const displayCols = displayRows;
 
   const isPremoveTurn = allowPremoveSelection && !!premoveColor && turn !== premoveColor;
   const movesFromSelected = selectedSquare && !isPremoveTurn
@@ -173,11 +214,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   };
 
   const toScreenCoords = (pos: Pos) => {
-    const colIdx = flipped ? 7 - pos.c : pos.c;
-    const rowIdx = flipped ? 7 - pos.r : pos.r;
+    const colIdx = flipped ? boardSize - 1 - pos.c : pos.c;
+    const rowIdx = flipped ? boardSize - 1 - pos.r : pos.r;
+    const cellPct = 100 / boardSize;
     return {
-      x: colIdx * 12.5 + 6.25,
-      y: rowIdx * 12.5 + 6.25,
+      x: colIdx * cellPct + cellPct / 2,
+      y: rowIdx * cellPct + cellPct / 2,
     };
   };
 
@@ -186,7 +228,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   return (
     <div
       className={`board-wrapper${
-        activeUltimateAnim?.type === 'meteor_strike'
+        expandingAnim ? ' board-expanding' : ''
+      }${
+        activeUltimateAnim?.type === 'meteor_strike' || activeMeteorRainTargets.length > 0
           ? ' vfx-shake-heavy'
           : activeUltimateAnim?.type === 'celestial_judgment'
             ? ' vfx-shake'
@@ -194,7 +238,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       }`}
       onContextMenu={handleContextMenu}
     >
-      <div ref={boardRef} className="board-grid">
+      <div
+        ref={boardRef}
+        className="board-grid"
+        style={{
+          gridTemplateColumns: `repeat(${boardSize}, 1fr)`,
+          gridTemplateRows: `repeat(${boardSize}, 1fr)`,
+        }}
+      >
         {displayRows.map((r, rScreenIdx) =>
           displayCols.map((c, cScreenIdx) => {
             const pos = { r, c };
@@ -216,7 +267,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
               piece?.type === 'k' && inCheck[piece.color];
 
             const showRankCoord = cScreenIdx === 0;
-            const showFileCoord = rScreenIdx === 7;
+            const showFileCoord = rScreenIdx === boardSize - 1;
+            const giftHere = giftBoxes.find((g) => g.r === r && g.c === c);
+            const meteorRainHere = activeMeteorRainTargets.some((m) => m.r === r && m.c === c);
 
             return (
               <div
@@ -238,10 +291,34 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 onMouseDown={(e) => handleMouseDown(e, pos)}
                 onMouseUp={(e) => handleMouseUp(e, pos)}
               >
-                {showRankCoord && <span className="coord-rank">{8 - r}</span>}
+                {showRankCoord && <span className="coord-rank">{boardSize - r}</span>}
                 {showFileCoord && <span className="coord-file">{FILES[c]}</span>}
 
                 {isKingInCheckHere && <div className="check-glow" />}
+
+                {/* Event Gift Box Marker */}
+                {giftHere && (
+                  <div
+                    className={`gift-box-marker ${giftHere.tier}`}
+                    title={
+                      giftHere.tier === 'ultimate'
+                        ? 'Hộp quà Tối thượng (ăn vào nhận ngẫu nhiên 1 Buff Tối thượng!)'
+                        : 'Hộp quà Trung cấp (ăn vào được chọn 1 Buff Trung cấp!)'
+                    }
+                  >
+                    <span className="gift-box-emoji">🎁</span>
+                    <span className="gift-box-label">
+                      {giftHere.tier === 'ultimate' ? 'Tối thượng' : 'Trung cấp'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Meteor Rain 4-square flash */}
+                {meteorRainHere && (
+                  <div className="meteor-rain-flash">
+                    <span>☄️</span>
+                  </div>
+                )}
 
                 {/* Permanent Celestial Judgment cracked-earth mark */}
                 {sanctifiedSquares?.some((sq) => sq.r === r && sq.c === c) && (
@@ -348,7 +425,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                         (allowPremoveSelection && premoveColor === piece.color);
                       if (!canPick) return;
                       const rect = boardRef.current?.getBoundingClientRect();
-                      const sqSize = rect ? rect.width / 8 : 68;
+                      const sqSize = rect ? rect.width / boardSize : 68;
                       setRightMarked([]);
                       setArrows([]);
                       onSquareClick(pos);
@@ -362,6 +439,25 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                     }}
                   >
                     <ChessPieceSvg type={piece.type} color={piece.color} />
+                    {piece.fusionTypes && piece.fusionTypes.length > 1 && (() => {
+                      const secondary = piece.fusionTypes.find((t) => t !== piece.type);
+                      const label = piece.fusionTypes.map((t) => PIECE_NAMES_VI[t]).join(' + ');
+                      const bishopNote = piece.fusionBishopColors?.length
+                        ? ` (đi chéo trên ô ${piece.fusionBishopColors.map((c) => (c === 'light' ? 'trắng' : 'đen')).join('/')})`
+                        : '';
+                      return (
+                        <span
+                          className="fused-piece-badge"
+                          title={`Dung hợp: ${label}${bishopNote} • Không nhập thành / phong cấp`}
+                        >
+                          {secondary ? (
+                            <span className="fused-mini-svg">
+                              <ChessPieceSvg type={secondary} color={piece.color} />
+                            </span>
+                          ) : '🧬'}
+                        </span>
+                      );
+                    })()}
                     {pmHighlight?.isTo &&
                       premoves.length > 1 &&
                       pmHighlight.steps.length > 0 && (

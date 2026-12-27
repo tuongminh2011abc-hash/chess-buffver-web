@@ -9,7 +9,6 @@ import {
 } from '../engine/buffs';
 import {
   ALL_EVENTS,
-  EVENT_RARITY_META,
   EVENT_TRIGGER_INTERVAL,
 } from '../engine/events';
 import {
@@ -132,7 +131,8 @@ interface RightPanelProps {
   onChangeBotColor?: (color: Color) => void;
 }
 
-const TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
+const CAPTURE_TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
+const ALL_DISPLAY_TIERS: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate', 'special'];
 
 export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   game,
@@ -252,7 +252,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
 
         {/* Thanh trạng thái điều kiện nhận buff từ Sơ cấp -> Tối thượng */}
         <div className="tier-progress-strip">
-          {TIERS.map((tier) => {
+          {CAPTURE_TIERS.map((tier) => {
             const cfg = game.settings.tierConfig[tier];
             const gProg = game.groupProgress?.[color][tier] ?? [];
             const ownedCount = ownerBuffs.filter(
@@ -475,6 +475,10 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                   ? 'Chọn quân đồng minh thứ 1'
                   : activeBuffTarget.def.id === 'swap_allies' && activeBuffTarget.step === 2
                   ? 'Chọn quân đồng minh thứ 2 để đổi chỗ'
+                  : activeBuffTarget.def.id === 'piece_fusion' && activeBuffTarget.step === 1
+                  ? 'Bước 1/2: Chọn quân đồng minh gốc (trừ Vua)'
+                  : activeBuffTarget.def.id === 'piece_fusion' && activeBuffTarget.step === 2
+                  ? 'Bước 2/2: Chọn quân đồng minh để hợp thể (Hậu chỉ ghép Mã)'
                   : activeBuffTarget.def.id === 'pawn_sidestep' && activeBuffTarget.step === 1
                   ? 'Chọn 1 quân Tốt của bạn'
                   : activeBuffTarget.def.id === 'pawn_sidestep' && activeBuffTarget.step === 2
@@ -586,8 +590,8 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             <div
               className="variant-banner info"
               style={{
-                borderColor: EVENT_RARITY_META[game.activeEvent.rarity].color,
-                background: EVENT_RARITY_META[game.activeEvent.rarity].bg,
+                borderColor: '#facc15',
+                background: 'rgba(250, 204, 21, 0.14)',
               }}
             >
               <span>
@@ -1002,36 +1006,30 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             Tất cả Event đều đối xứng và cân bằng cho cả hai bên, chỉ giúp ván đấu kịch tính hơn.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
-            {ALL_EVENTS.map((ev) => {
-              const meta = EVENT_RARITY_META[ev.rarity];
-              return (
-                <div
-                  key={ev.id}
-                  style={{
-                    padding: '7px 10px',
-                    borderRadius: 6,
-                    background: 'rgba(255,255,255,0.03)',
-                    borderLeft: `3px solid ${meta.color}`,
-                    fontSize: 12,
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: '#fff', display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span>{ev.icon}</span>
-                    <span>{ev.name}</span>
-                    <span style={{ fontSize: 10.5, color: meta.color, fontWeight: 800 }}>
-                      ({meta.label})
-                    </span>
-                  </div>
-                  <div style={{ color: '#c4c1bc', marginTop: 2 }}>{ev.description}</div>
+            {ALL_EVENTS.map((ev) => (
+              <div
+                key={ev.id}
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.03)',
+                  borderLeft: '3px solid #facc15',
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#fff', display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span>{ev.icon}</span>
+                  <span>{ev.name}</span>
                 </div>
-              );
-            })}
+                <div style={{ color: '#c4c1bc', marginTop: 2 }}>{ev.description}</div>
+              </div>
+            ))}
           </div>
 
           <h4 style={{ color: '#81b64c', margin: '12px 0 6px 0' }}>
             ✨ Danh sách Buff theo Cấp Bậc
           </h4>
-          {TIERS.map((tier) => {
+          {ALL_DISPLAY_TIERS.map((tier) => {
             const list = Object.values(BUFF_CATALOG).filter((b) => b.tier === tier);
             const cfg = game.settings.tierConfig[tier];
             return (
@@ -1041,9 +1039,18 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                   style={{ width: 'auto', display: 'inline-flex', gap: 8, marginBottom: 6 }}
                 >
                   <span>
-                    {TIER_LABELS[tier]} ({formatGroupsSummary(cfg)})
+                    {TIER_LABELS[tier]}{' '}
+                    {tier === 'special'
+                      ? '(Độc quyền Event)'
+                      : `(${formatGroupsSummary(cfg)})`}
                   </span>
-                  <span>{cfg.enabled ? `Tối đa ${cfg.max}` : 'Đã tắt'}</span>
+                  <span>
+                    {tier === 'special'
+                      ? 'Chỉ nhận qua Event'
+                      : cfg.enabled
+                      ? `Tối đa ${cfg.max}`
+                      : 'Đã tắt'}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {list.map((b) => (

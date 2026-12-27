@@ -202,9 +202,10 @@ function quickBoardHash(board: Board, turn: Color): string {
 }
 
 function getPieceCounts(board: Board, color: Color): Record<PieceType, number> {
+  const size = board.length;
   const counts: Record<PieceType, number> = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const p = board[r][c];
       if (p && p.color === color) counts[p.type] += 1;
     }
@@ -213,18 +214,23 @@ function getPieceCounts(board: Board, color: Color): Record<PieceType, number> {
 }
 
 function getMaterialScore(board: Board, perspective: Color): number {
+  const size = board.length;
   let score = 0;
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const p = board[r][c];
       if (!p || p.type === 'k') continue;
-      const pr = p.color === 'w' ? r : 7 - r;
+      const pr = Math.min(7, Math.max(0, p.color === 'w' ? r : size - 1 - r));
+      const pc = Math.min(7, Math.max(0, c));
       let pst = 0;
-      if (p.type === 'p') pst = PAWN_PST[pr][c];
-      else if (p.type === 'n') pst = KNIGHT_PST[pr][c];
-      else if (p.type === 'b') pst = BISHOP_PST[pr][c];
-      else if (p.type === 'r') pst = ROOK_PST[pr][c];
-      const val = PIECE_VALUE[p.type] + pst;
+      if (p.type === 'p') pst = PAWN_PST[pr][pc];
+      else if (p.type === 'n') pst = KNIGHT_PST[pr][pc];
+      else if (p.type === 'b') pst = BISHOP_PST[pr][pc];
+      else if (p.type === 'r') pst = ROOK_PST[pr][pc];
+      let val = PIECE_VALUE[p.type] + pst;
+      if (p.fusionTypes && p.fusionTypes.length > 1) {
+        val += 220;
+      }
       score += p.color === perspective ? val : -val;
     }
   }
@@ -236,11 +242,12 @@ function getTotalBuffValue(state: GameState, color: Color): number {
 }
 
 function hasAdvancedPawn(board: Board, color: Color): boolean {
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  const size = board.length;
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const p = board[r][c];
       if (!p || p.color !== color || p.type !== 'p') continue;
-      if ((color === 'w' && r <= 2) || (color === 'b' && r >= 5)) return true;
+      if ((color === 'w' && r <= 2) || (color === 'b' && r >= size - 3)) return true;
     }
   }
   return false;
@@ -424,8 +431,8 @@ export function chooseBotBuffDraftAction(
 
 function findEnemyPieces(state: GameState, enemy: Color): { pos: Pos; value: number; type: PieceType }[] {
   const list: { pos: Pos; value: number; type: PieceType }[] = [];
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
+  for (let r = 0; r < state.board.length; r++) {
+    for (let c = 0; c < state.board.length; c++) {
       const p = state.board[r][c];
       if (p && p.color === enemy) {
         list.push({ pos: { r, c }, value: PIECE_VALUE[p.type], type: p.type });
@@ -463,13 +470,13 @@ function tryChooseActiveBuff(
     const startRow = color === 'w' ? 6 : 1;
     const dir = color === 'w' ? -1 : 1;
     const hasSprintPawn = (() => {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < state.board.length; r++) {
+        for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
           if (p && p.color === color && p.type === 'p' && r !== startRow) {
             const r1 = r + dir;
             const r2 = r + 2 * dir;
-            if (inBounds(r2, c) && !state.board[r1][c] && !state.board[r2][c]) {
+            if (inBounds(r2, c, state.board.length) && !state.board[r1][c] && !state.board[r2][c]) {
               return true;
             }
           }
@@ -554,8 +561,8 @@ function tryChooseActiveBuff(
   const rampage = myBuffs.find((b) => b.defId === 'rook_rampage');
   if (rampage && !hasFreeQueenCapture) {
     let bestPair: { rook: Pos; target: Pos; value: number } | null = null;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    for (let r = 0; r < state.board.length; r++) {
+      for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
         if (p && p.color === color && p.type === 'r' && !p.frozenForTurns) {
           const ts = getRookRampageTargets(state.board, { r, c }, color);
@@ -600,12 +607,12 @@ function tryChooseActiveBuff(
   if (pfc) {
     const dir = color === 'w' ? -1 : 1;
     let bestCap: { from: Pos; to: Pos; value: number } | null = null;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    for (let r = 0; r < state.board.length; r++) {
+      for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
         if (p && p.color === color && p.type === 'p' && !p.frozenForTurns) {
           const nr = r + dir;
-          if (!inBounds(nr, c)) continue;
+          if (!inBounds(nr, c, state.board.length)) continue;
           const t = state.board[nr][c];
           if (t && t.color === enemy) {
             const val = PIECE_VALUE[t.type];
@@ -626,8 +633,8 @@ function tryChooseActiveBuff(
   const kdj = myBuffs.find((b) => b.defId === 'knight_double_jump');
   if (kdj) {
     let bestJump: { from: Pos; mid: Pos; to: Pos; value: number } | null = null;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    for (let r = 0; r < state.board.length; r++) {
+      for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
         if (p && p.color === color && p.type === 'n' && !p.frozenForTurns) {
           const mids = getKnightJumpTargets(state.board, { r, c }, color, false);
@@ -686,8 +693,8 @@ function tryChooseActiveBuff(
     let pawnCount = 0;
     const startRow = color === 'w' ? 6 : 1;
     const emptySpots: Pos[] = [];
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    for (let r = 0; r < state.board.length; r++) {
+      for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
         if (p && p.color === color && p.type === 'p') pawnCount += 1;
         if (r === startRow && !p) emptySpots.push({ r, c });
@@ -704,8 +711,8 @@ function tryChooseActiveBuff(
   const retreat = myBuffs.find((b) => b.defId === 'pawn_retreat');
   if (retreat && state.fullMoveNumber >= 6) {
     const candidates: Pos[] = [];
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    for (let r = 0; r < state.board.length; r++) {
+      for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
         if (p && p.color === color && p.type === 'p' && !p.canRetreat) {
           candidates.push({ r, c });
@@ -862,7 +869,7 @@ function scoreCandidateMove(
     );
     let best = -Infinity;
     for (const m2 of ordered.slice(0, Math.min(12, ordered.length))) {
-      const promoRow = botColor === 'w' ? 0 : 7;
+      const promoRow = botColor === 'w' ? 0 : state.board.length - 1;
       const p2: PieceType | undefined = m2.piece.type === 'p' && m2.to.r === promoRow ? 'q' : undefined;
       const s = evaluateStateForBot(executeMove(after, m2, p2), botColor, state);
       if (s > best) best = s;
@@ -906,7 +913,7 @@ function chooseFallbackMove(
   params: EloParams
 ): { move: Move; promotion?: PieceType; score: number } {
   const color = state.turn;
-  const promoRow = color === 'w' ? 0 : 7;
+  const promoRow = color === 'w' ? 0 : state.board.length - 1;
 
   const ordered = [...legalMoves].sort(
     (a, b) => quickMoveOrderScore(b, color) - quickMoveOrderScore(a, color)
@@ -976,7 +983,23 @@ export async function computeBotTurn(
   }
 
   const kingCaptureMoves = legalMoves.filter((m) => m.captured?.type === 'k');
-  const promoRow = color === 'w' ? 0 : 7;
+  // Also prioritize capturing a gift box if one is reachable!
+  const giftMove = (state.giftBoxes?.length ?? 0) > 0
+    ? legalMoves.find((m) =>
+        state.giftBoxes!.some((g) => g.r === m.to.r && g.c === m.to.c)
+      )
+    : undefined;
+  if (giftMove && kingCaptureMoves.length === 0) {
+    const promoRowGift = color === 'w' ? 0 : state.board.length - 1;
+    return {
+      kind: 'move',
+      move: giftMove,
+      promotion: giftMove.piece.type === 'p' && giftMove.to.r === promoRowGift ? 'q' : undefined,
+      source: 'fallback',
+    };
+  }
+
+  const promoRow = color === 'w' ? 0 : state.board.length - 1;
 
   // 2. If Stockfish FEN is legal (both Kings alive & opponent King NOT currently in check),
   //    get top MultiPV tactical candidates from Stockfish.

@@ -14,14 +14,16 @@ export interface Piece {
   color: Color;
   frozenForTurns?: number;
   canRetreat?: boolean;
+  /** Fused piece movement types (length >= 2 means fused; cannot castle or promote). */
+  fusionTypes?: PieceType[];
+  /** Allowed board square color(s) for Bishop diagonal movement when fused with Bishop(s). */
+  fusionBishopColors?: ('light' | 'dark')[];
 }
 
 export type Board = (Piece | null)[][];
 
-export type BuffTier = 'common' | 'uncommon' | 'rare' | 'ultimate';
+export type BuffTier = 'common' | 'uncommon' | 'rare' | 'ultimate' | 'special';
 export type BuffKind = 'passive' | 'active';
-
-export type EventRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export type EventId =
   | 'pawn_march'
@@ -38,12 +40,13 @@ export type EventId =
   | 'mutual_uncommon_gift'
   | 'meteor_rain_pawns'
   | 'mutual_double_turn'
-  | 'chaos_swap_pair';
+  | 'chaos_swap_pair'
+  | 'expand_board_9x9'
+  | 'mutual_fusion_gift';
 
 export interface EventDef {
   id: EventId;
   name: string;
-  rarity: EventRarity;
   icon: string;
   shortDesc: string;
   description: string;
@@ -51,11 +54,17 @@ export interface EventDef {
   durationPlies?: number;
 }
 
+export interface GiftBox {
+  id: string;
+  r: number;
+  c: number;
+  tier: 'uncommon' | 'ultimate';
+}
+
 export interface ActiveEventState {
   id: EventId;
   name: string;
   icon: string;
-  rarity: EventRarity;
   description: string;
   pliesLeft: number;
 }
@@ -104,7 +113,9 @@ export type BuffId =
   | 'meteor_strike'
   | 'instant_promote'
   | 'void_banish'
-  | 'celestial_judgment';
+  | 'celestial_judgment'
+  // Đặc biệt (Special - Event-exclusive)
+  | 'piece_fusion';
 
 export interface BuffDef {
   id: BuffId;
@@ -276,6 +287,10 @@ export interface GameState {
   pendingEvent?: PendingEventState | null;
   lastEventMoveNumber?: number;
   eventHistory?: { moveNumber: number; eventId: EventId }[];
+  boardSize?: number;
+  giftBoxes?: GiftBox[];
+  lastBoardExpandAt?: number | null;
+  lastMeteorRain?: { id: string; targets: Pos[] } | null;
   status: 'playing' | 'finished';
   result: { winner: Color | 'draw'; reason: string } | null;
   settings: GameSettings;

@@ -44,8 +44,8 @@ function posKey(p: Pos): string {
   return `${p.r},${p.c}`;
 }
 
-function inBounds(r: number, c: number): boolean {
-  return r >= 0 && r <= 7 && c >= 0 && c <= 7;
+function inBounds(r: number, c: number, size = 8): boolean {
+  return r >= 0 && r < size && c >= 0 && c < size;
 }
 
 export function cloneBoardShallow(board: Board): Board {

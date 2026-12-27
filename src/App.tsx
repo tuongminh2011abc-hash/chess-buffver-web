@@ -48,6 +48,7 @@ import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
   applyPendingEvent,
+  canFusePieces,
   createInitialState,
   executeFreezeEnemy,
   executeInstantPromote,
@@ -57,6 +58,7 @@ import {
   executePawnRetreatAssign,
   executePawnRevive,
   executePawnSidestep,
+  executePieceFusion,
   executePieceStep,
   executeRookCastleAny,
   executeRookRampage,
@@ -728,19 +730,20 @@ export function App() {
   const buffTargetSquares = useMemo<Pos[]>(() => {
     if (!activeBuffTarget) return [];
     const { def, step, firstPos, selectedPositions = [] } = activeBuffTarget;
+    const size = game.board.length;
     const color = game.turn;
     const enemy = opposite(color);
     const out: Pos[] = [];
 
     if (def.id === 'pawn_revive') {
-      const r = color === 'w' ? 6 : 1;
-      for (let c = 0; c < 8; c++) {
+      const r = color === 'w' ? size - 2 : 1;
+      for (let c = 0; c < size; c++) {
         if (!game.board[r][c]) out.push({ r, c });
       }
     } else if (def.id === 'freeze_enemy') {
       if (getMovablePieceCount(game, enemy) >= 2) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (p && p.color === enemy && p.type !== 'k' && !p.frozenForTurns) {
               out.push({ r, c });
@@ -749,15 +752,15 @@ export function App() {
         }
       }
     } else if (def.id === 'meteor_strike') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (p && p.color === enemy && p.type !== 'k' && p.type !== 'q') out.push({ r, c });
         }
       }
     } else if (def.id === 'void_banish') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (
             p &&
@@ -771,17 +774,17 @@ export function App() {
         }
       }
     } else if (def.id === 'celestial_judgment') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           if (!game.board[r][c]) out.push({ r, c });
         }
       }
     } else if (def.id === 'pawn_double_step') {
       const dir = color === 'w' ? -1 : 1;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
-          if (p && p.color === color && p.type === 'p' && inBounds(r + dir, c) && !game.board[r + dir][c]) {
+          if (p && p.color === color && p.type === 'p' && inBounds(r + dir, c, size) && !game.board[r + dir][c]) {
             out.push({ r, c });
           }
         }
@@ -795,7 +798,7 @@ export function App() {
             const nc = kingPos.c + dc;
             if (
               (dr !== 0 || dc !== 0) &&
-              inBounds(nr, nc) &&
+              inBounds(nr, nc, size) &&
               !game.board[nr][nc] &&
               !isSquareAttacked(game.board, { r: nr, c: nc }, enemy, game)
             ) {
@@ -807,12 +810,12 @@ export function App() {
     } else if (def.id === 'pawn_diagonal_step') {
       const dir = color === 'w' ? -1 : 1;
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (p && p.color === color && p.type === 'p') {
-              const hasLeft = inBounds(r + dir, c - 1) && !game.board[r + dir][c - 1];
-              const hasRight = inBounds(r + dir, c + 1) && !game.board[r + dir][c + 1];
+              const hasLeft = inBounds(r + dir, c - 1, size) && !game.board[r + dir][c - 1];
+              const hasRight = inBounds(r + dir, c + 1, size) && !game.board[r + dir][c + 1];
               if (hasLeft || hasRight) out.push({ r, c });
             }
           }
@@ -821,7 +824,7 @@ export function App() {
         for (const dc of [-1, 1]) {
           const nr = firstPos.r + dir;
           const nc = firstPos.c + dc;
-          if (inBounds(nr, nc) && !game.board[nr][nc]) out.push({ r: nr, c: nc });
+          if (inBounds(nr, nc, size) && !game.board[nr][nc]) out.push({ r: nr, c: nc });
         }
       }
     } else if (def.id === 'bishop_step' || def.id === 'rook_nudge') {
@@ -831,11 +834,11 @@ export function App() {
           ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
           : [[-1, 0], [1, 0], [0, -1], [0, 1]];
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (p && p.color === color && p.type === targetType) {
-              if (offsets.some(([dr, dc]) => inBounds(r + dr, c + dc) && !game.board[r + dr][c + dc])) {
+              if (offsets.some(([dr, dc]) => inBounds(r + dr, c + dc, size) && !game.board[r + dr][c + dc])) {
                 out.push({ r, c });
               }
             }
@@ -845,13 +848,13 @@ export function App() {
         for (const [dr, dc] of offsets) {
           const nr = firstPos.r + dr;
           const nc = firstPos.c + dc;
-          if (inBounds(nr, nc) && !game.board[nr][nc]) out.push({ r: nr, c: nc });
+          if (inBounds(nr, nc, size) && !game.board[nr][nc]) out.push({ r: nr, c: nc });
         }
       }
     } else if (def.id === 'knight_double_jump') {
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (
               p &&
@@ -871,16 +874,16 @@ export function App() {
         return getKnightJumpTargets(game.board, selectedPositions[1], color, true, firstPos);
       }
     } else if (def.id === 'rook_castle_any') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (p && p.color === color && p.type === 'r') out.push({ r, c });
         }
       }
     } else if (def.id === 'rook_rampage') {
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (
               p &&
@@ -897,15 +900,15 @@ export function App() {
       }
     } else if (def.id === 'queen_blink') {
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (p && p.color === color && p.type === 'q') out.push({ r, c });
           }
         }
       } else {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             if (
               !game.board[r][c] &&
               !isSquareAttacked(game.board, { r, c }, enemy, game)
@@ -918,8 +921,8 @@ export function App() {
     } else if (def.id === 'rook_snipe') {
       return getRookSnipeTargets(game.board, color);
     } else if (def.id === 'pawn_retreat') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (
             p &&
@@ -935,12 +938,12 @@ export function App() {
     } else if (def.id === 'pawn_forward_capture') {
       const dir = color === 'w' ? -1 : 1;
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (p && p.color === color && p.type === 'p') {
               const nr = r + dir;
-              if (inBounds(nr, c)) {
+              if (inBounds(nr, c, size)) {
                 const target = game.board[nr][c];
                 const enemyHasRookArmor = game.buffs[enemy].some(
                   (b) => b.defId === 'rook_armor'
@@ -958,14 +961,14 @@ export function App() {
         }
       } else if (step === 2 && firstPos) {
         const nr = firstPos.r + dir;
-        if (inBounds(nr, firstPos.c) && game.board[nr][firstPos.c]?.color === enemy) {
+        if (inBounds(nr, firstPos.c, size) && game.board[nr][firstPos.c]?.color === enemy) {
           out.push({ r: nr, c: firstPos.c });
         }
       }
     } else if (def.id === 'instant_promote') {
       let totalPawns = 0;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (p && p.color === color && p.type === 'p') totalPawns += 1;
         }
@@ -974,8 +977,8 @@ export function App() {
       const canMinorSac = totalPawns >= 3 + extra;
       const canRookSac = totalPawns >= 2 + extra;
 
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (!p || p.color !== color) continue;
           const pos = { r, c };
@@ -994,8 +997,8 @@ export function App() {
       }
     } else if (def.id === 'pawn_sidestep') {
       if (step === 1) {
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
             if (p && p.color === color && p.type === 'p') {
               const hasLeft = inBounds(r, c - 1) && !game.board[r][c - 1];
@@ -1007,17 +1010,50 @@ export function App() {
       } else if (step === 2 && firstPos) {
         for (const dc of [-1, 1]) {
           const nc = firstPos.c + dc;
-          if (inBounds(firstPos.r, nc) && !game.board[firstPos.r][nc]) {
+          if (inBounds(firstPos.r, nc, size) && !game.board[firstPos.r][nc]) {
             out.push({ r: firstPos.r, c: nc });
           }
         }
       }
     } else if (def.id === 'swap_allies') {
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
           if (p && p.color === color && (!firstPos || !posEq(firstPos, { r, c }))) {
             out.push({ r, c });
+          }
+        }
+      }
+    } else if (def.id === 'piece_fusion') {
+      if (step === 1) {
+        const allies: Pos[] = [];
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            const p = game.board[r][c];
+            if (p && p.color === color && p.type !== 'k') allies.push({ r, c });
+          }
+        }
+        for (const a of allies) {
+          const p1 = game.board[a.r][a.c];
+          if (!p1) continue;
+          const hasPartner = allies.some((b) => {
+            if (posEq(a, b)) return false;
+            const p2 = game.board[b.r][b.c];
+            return p2 && canFusePieces(p1, p2);
+          });
+          if (hasPartner) out.push(a);
+        }
+      } else if (step === 2 && firstPos) {
+        const p1 = game.board[firstPos.r][firstPos.c];
+        if (p1) {
+          for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+              if (posEq(firstPos, { r, c })) continue;
+              const p2 = game.board[r][c];
+              if (p2 && p2.color === color && canFusePieces(p1, p2)) {
+                out.push({ r, c });
+              }
+            }
           }
         }
       }
@@ -1294,6 +1330,14 @@ export function App() {
         } else if (step === 2 && firstPos) {
           sound.buff();
           applyGameTransition(executeSwapAllies(game, instanceId, firstPos, pos));
+        }
+      } else if (def.id === 'piece_fusion') {
+        if (step === 1) {
+          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos });
+        } else if (step === 2 && firstPos) {
+          sound.queenTransform();
+          applyGameTransition(executePieceFusion(game, instanceId, firstPos, pos));
+          triggerToast('🧬 Đã dung hợp 2 quân cờ thành công!');
         }
       }
       return;
@@ -1981,6 +2025,9 @@ export function App() {
                 b: game.buffs.b.map((b) => b.defId),
               }}
               sanctifiedSquares={game.sanctifiedSquares}
+              giftBoxes={game.giftBoxes}
+              boardExpandTrigger={game.lastBoardExpandAt}
+              meteorRain={game.lastMeteorRain}
               isReviewMode={viewIndex !== null || !!activeUltimateAnim}
               premoves={premoves}
               onCancelPremove={() => setPremoves([])}
