@@ -7,6 +7,7 @@ import {
   GameSettingsModal,
   OnlineRoomModal,
 } from './components/Modals';
+import { EventRouletteModal } from './components/EventRouletteModal';
 import {
   pushRoomState,
   subscribeToRoom,
@@ -46,6 +47,7 @@ import type { BuffId, Color, UltimateAnimEvent } from './engine/types';
 import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
+  applyPendingEvent,
   createInitialState,
   executeFreezeEnemy,
   executeInstantPromote,
@@ -63,11 +65,13 @@ import {
   executeVoidBanish,
   executeCelestialJudgment,
   findKing,
+  getActiveSkillUnavailableReason,
   getKnightJumpTargets,
   getLegalMovesForGame,
   getMovablePieceCount,
   getRookRampageTargets,
   getRookSnipeTargets,
+  getStalemateEscapingSkills,
   inBounds,
   isSquareAttacked,
   opposite,
@@ -399,6 +403,7 @@ export function App() {
       selectedMinutes === null ||
       game.history.length === 0 ||
       game.pendingBuffDraft ||
+      game.pendingEvent ||
       game.pendingPromotion ||
       (onlineSession && onlineSession.status !== 'playing')
     ) {
@@ -438,6 +443,15 @@ export function App() {
   ]);
 
   const legalMoves = useMemo(() => getLegalMovesForGame(game), [game]);
+  const stalemateEscapeSkills = useMemo(
+    () =>
+      game.status === 'playing' &&
+      !game.inCheck[game.turn] &&
+      legalMoves.length === 0
+        ? getStalemateEscapingSkills(game)
+        : [],
+    [game, legalMoves.length]
+  );
 
   const applyGameTransition = (next: GameState, wasCapture = false, wasCastle = false) => {
     const prevHistLen = game.history.length;
@@ -663,6 +677,7 @@ export function App() {
       activeUltimateAnim ||
       game.status !== 'playing' ||
       game.pendingBuffDraft ||
+      game.pendingEvent ||
       game.pendingPromotion ||
       game.turn !== botConfig.color
     ) {
@@ -1049,7 +1064,7 @@ export function App() {
     }
 
     if (game.status !== 'playing') return;
-    if (game.pendingPromotion || game.pendingBuffDraft) return;
+    if (game.pendingPromotion || game.pendingBuffDraft || game.pendingEvent) return;
     if (!sandboxMode && !onlineSession && countdownNum !== null) return;
     if (!sandboxMode && !onlineSession && !matchStarted) {
       triggerToast('▶️ Bấm nút "Bắt đầu" để vào trận!');
@@ -1227,7 +1242,8 @@ export function App() {
         }
       } else if (def.id === 'void_banish') {
         const nextSel = [...selectedPositions, pos];
-        if (nextSel.length < 2) {
+        const remainingEligible = buffTargetSquares.filter((p) => !posEq(p, pos));
+        if (nextSel.length < 2 && remainingEligible.length > 0) {
           sound.magicCircle();
           setActiveBuffTarget({
             instanceId,
@@ -1304,7 +1320,16 @@ export function App() {
   };
 
   const handlePieceDrop = (from: Pos, to: Pos) => {
-    if (viewIndex !== null || game.status !== 'playing' || activeBuffTarget) return;
+    if (
+      viewIndex !== null ||
+      game.status !== 'playing' ||
+      activeBuffTarget ||
+      game.pendingPromotion ||
+      game.pendingBuffDraft ||
+      game.pendingEvent
+    ) {
+      return;
+    }
     if (onlineSession) {
       if (onlineSession.status !== 'playing') return;
       if (game.turn !== onlineSession.myColor) {
@@ -1353,7 +1378,15 @@ export function App() {
   };
 
   const handleTriggerActiveBuff = (inst: BuffInstance, def: BuffDef) => {
-    if (game.status !== 'playing' || viewIndex !== null) return;
+    if (
+      game.status !== 'playing' ||
+      viewIndex !== null ||
+      game.pendingPromotion ||
+      game.pendingBuffDraft ||
+      game.pendingEvent
+    ) {
+      return;
+    }
     if (onlineSession) {
       if (onlineSession.status !== 'playing') {
         triggerToast('⏳ Trận đấu chưa bắt đầu!');
@@ -1392,262 +1425,11 @@ export function App() {
       return;
     }
 
-    // Check if there are valid targets before entering targeting mode
-    if (def.id === 'rook_snipe' && getRookSnipeTargets(game.board, game.turn).length === 0) {
-      triggerToast('⚠️ Cần 2 Xe liên kết và 1 Xe ở hàng cuối có mục tiêu trong tầm bắn!');
+    // Single-source-of-truth validation (shared with stalemate detection & Bot AI)
+    const unavailableReason = getActiveSkillUnavailableReason(game, def.id);
+    if (unavailableReason) {
+      triggerToast(unavailableReason);
       return;
-    }
-
-    if (def.id === 'pawn_retreat') {
-      let count = 0;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn && p.type === 'p' && !p.canRetreat) count += 1;
-        }
-      }
-      if (count === 0) {
-        triggerToast('⚠️ Không có quân Tốt nào chưa có khả năng Lùi Bước!');
-        return;
-      }
-    }
-
-    if (def.id === 'pawn_forward_capture') {
-      const dir = game.turn === 'w' ? -1 : 1;
-      const enemy = opposite(game.turn);
-      const enemyHasRookArmor = game.buffs[enemy].some((b) => b.defId === 'rook_armor');
-      let hasTarget = false;
-      for (let r = 0; r < 8 && !hasTarget; r++) {
-        for (let c = 0; c < 8 && !hasTarget; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn && p.type === 'p' && inBounds(r + dir, c)) {
-            const t = game.board[r + dir][c];
-            if (t && t.color === enemy && !(t.type === 'r' && enemyHasRookArmor)) {
-              hasTarget = true;
-            }
-          }
-        }
-      }
-      if (!hasTarget) {
-        triggerToast('⚠️ Không có quân Tốt nào có quân địch ngay phía trước!');
-        return;
-      }
-    }
-
-    if (def.id === 'instant_promote') {
-      let pawns = 0;
-      let minors = 0;
-      let rooks = 0;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = game.board[r][c];
-          if (!p || p.color !== game.turn) continue;
-          if (p.type === 'p') pawns += 1;
-          else if (p.type === 'n' || p.type === 'b') minors += 1;
-          else if (p.type === 'r') rooks += 1;
-        }
-      }
-      const extra = game.instantPromoteUses?.[game.turn] ?? 0;
-      const canMinor = minors >= 1 && pawns >= 3 + extra;
-      const canRook = rooks >= 1 && pawns >= 2 + extra;
-      if (!canMinor && !canRook) {
-        triggerToast(
-          `⚠️ Cần ít nhất (1 Mã/Tượng + ${3 + extra} Tốt) hoặc (1 Xe + ${2 + extra} Tốt) để Phong Hậu Tức Thì!`
-        );
-        return;
-      }
-    }
-
-    if (def.id === 'pawn_double_step') {
-      const dir = game.turn === 'w' ? -1 : 1;
-      let ok = false;
-      for (let r = 0; r < 8 && !ok; r++) {
-        for (let c = 0; c < 8 && !ok; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn && p.type === 'p' && inBounds(r + dir, c) && !game.board[r + dir][c]) {
-            ok = true;
-          }
-        }
-      }
-      if (!ok) {
-        triggerToast('⚠️ Không có quân Tốt nào có ô trống ngay phía trước!');
-        return;
-      }
-    }
-
-    if (def.id === 'pawn_diagonal_step') {
-      const dir = game.turn === 'w' ? -1 : 1;
-      let ok = false;
-      for (let r = 0; r < 8 && !ok; r++) {
-        for (let c = 0; c < 8 && !ok; c++) {
-          const p = game.board[r][c];
-          if (
-            p &&
-            p.color === game.turn &&
-            p.type === 'p' &&
-            ((inBounds(r + dir, c - 1) && !game.board[r + dir][c - 1]) ||
-              (inBounds(r + dir, c + 1) && !game.board[r + dir][c + 1]))
-          ) {
-            ok = true;
-          }
-        }
-      }
-      if (!ok) {
-        triggerToast('⚠️ Không có quân Tốt nào có ô trống chéo phía trước!');
-        return;
-      }
-    }
-
-    if (def.id === 'bishop_step' || def.id === 'rook_nudge') {
-      const targetType: PieceType = def.id === 'bishop_step' ? 'b' : 'r';
-      const offsets: [number, number][] =
-        def.id === 'rook_nudge'
-          ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
-          : [[-1, 0], [1, 0], [0, -1], [0, 1]];
-      let ok = false;
-      for (let r = 0; r < 8 && !ok; r++) {
-        for (let c = 0; c < 8 && !ok; c++) {
-          const p = game.board[r][c];
-          if (
-            p &&
-            p.color === game.turn &&
-            p.type === targetType &&
-            offsets.some(([dr, dc]) => inBounds(r + dr, c + dc) && !game.board[r + dr][c + dc])
-          ) {
-            ok = true;
-          }
-        }
-      }
-      if (!ok) {
-        triggerToast(`⚠️ Không có quân phù hợp có ô trống để dùng ${def.name}!`);
-        return;
-      }
-    }
-
-    if (def.id === 'king_sidestep') {
-      const kingPos = findKing(game.board, game.turn);
-      const enemy = opposite(game.turn);
-      let ok = false;
-      if (kingPos) {
-        for (let dr = -1; dr <= 1 && !ok; dr++) {
-          for (let dc = -1; dc <= 1 && !ok; dc++) {
-            const nr = kingPos.r + dr;
-            const nc = kingPos.c + dc;
-            if (
-              (dr !== 0 || dc !== 0) &&
-              inBounds(nr, nc) &&
-              !game.board[nr][nc] &&
-              !isSquareAttacked(game.board, { r: nr, c: nc }, enemy, game)
-            ) {
-              ok = true;
-            }
-          }
-        }
-      }
-      if (!ok) {
-        triggerToast('⚠️ Vua không có ô trống an toàn xung quanh!');
-        return;
-      }
-    }
-
-    if (def.id === 'knight_double_jump') {
-      let ok = false;
-      for (let r = 0; r < 8 && !ok; r++) {
-        for (let c = 0; c < 8 && !ok; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn && p.type === 'n') {
-            const firstJumps = getKnightJumpTargets(game.board, { r, c }, game.turn, false);
-            if (
-              firstJumps.some(
-                (mid) => getKnightJumpTargets(game.board, mid, game.turn, true, { r, c }).length > 0
-              )
-            ) {
-              ok = true;
-            }
-          }
-        }
-      }
-      if (!ok) {
-        triggerToast('⚠️ Không có Mã nào có thể nhảy 2 bước hợp lệ!');
-        return;
-      }
-    }
-
-    if (def.id === 'rook_castle_any') {
-      const kingPos = findKing(game.board, game.turn);
-      let hasRook = false;
-      for (let r = 0; r < 8 && !hasRook; r++) {
-        for (let c = 0; c < 8 && !hasRook; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn && p.type === 'r') hasRook = true;
-        }
-      }
-      if (!kingPos || !hasRook) {
-        triggerToast('⚠️ Cần có Vua và ít nhất 1 Xe đồng minh!');
-        return;
-      }
-    }
-
-    if (def.id === 'rook_rampage') {
-      let ok = false;
-      for (let r = 0; r < 8 && !ok; r++) {
-        for (let c = 0; c < 8 && !ok; c++) {
-          const p = game.board[r][c];
-          if (
-            p &&
-            p.color === game.turn &&
-            p.type === 'r' &&
-            getRookRampageTargets(game.board, { r, c }, game.turn).length > 0
-          ) {
-            ok = true;
-          }
-        }
-      }
-      if (!ok) {
-        triggerToast('⚠️ Không có Xe nào có quân địch trên đường thẳng!');
-        return;
-      }
-    }
-
-    if (def.id === 'queen_blink') {
-      const enemy = opposite(game.turn);
-      let hasQueen = false;
-      let hasSafeSquare = false;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn && p.type === 'q') hasQueen = true;
-          if (!p && !hasSafeSquare && !isSquareAttacked(game.board, { r, c }, enemy, game)) {
-            hasSafeSquare = true;
-          }
-        }
-      }
-      if (!hasQueen || !hasSafeSquare) {
-        triggerToast('⚠️ Cần có Hậu và ít nhất 1 ô trống an toàn!');
-        return;
-      }
-    }
-
-    if (def.id === 'freeze_enemy') {
-      const enemy = opposite(game.turn);
-      if (getMovablePieceCount(game, enemy) < 2) {
-        triggerToast('⚠️ Đối phương cần ít nhất 2 quân di chuyển được mới dùng được Đóng Băng!');
-        return;
-      }
-    }
-
-    if (def.id === 'swap_allies') {
-      let allies = 0;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = game.board[r][c];
-          if (p && p.color === game.turn) allies += 1;
-        }
-      }
-      if (allies < 2) {
-        triggerToast('⚠️ Cần ít nhất 2 quân đồng minh để Hoán Đổi Vị Trí!');
-        return;
-      }
     }
 
     setActiveBuffTarget({ instanceId: inst.instanceId, def, step: 1 });
@@ -2352,6 +2134,7 @@ export function App() {
           onResign={handleResign}
           onDraw={handleDraw}
           activeBuffTarget={activeBuffTarget}
+          stalemateEscapeSkills={stalemateEscapeSkills}
           onTriggerActiveBuff={handleTriggerActiveBuff}
           onCancelActiveBuff={() => setActiveBuffTarget(null)}
           onlineSession={onlineSession}
@@ -2407,7 +2190,27 @@ export function App() {
       </main>
       )}
 
-      {game.pendingBuffDraft &&
+      {game.pendingEvent && (
+        <EventRouletteModal
+          pendingEvent={game.pendingEvent}
+          canConfirm={!onlineSession || onlineSession.isHost}
+          onConfirm={() => {
+            const { state: next, summary } = applyPendingEvent(game);
+            setGame(next);
+            setSelectedSquare(null);
+            setActiveBuffTarget(null);
+            syncOnlineIfNeeded(next);
+            if (summary) triggerToast(summary);
+            if (next.status === 'finished') {
+              sound.gameOver();
+              setShowGameOverModal(true);
+            }
+          }}
+        />
+      )}
+
+      {!game.pendingEvent &&
+        game.pendingBuffDraft &&
         (!onlineSession || game.pendingBuffDraft.color === onlineSession.myColor) &&
         !(botConfig.enabled && !sandboxMode && game.pendingBuffDraft.color === botConfig.color) && (
         <BuffDraftModal

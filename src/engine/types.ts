@@ -21,6 +21,51 @@ export type Board = (Piece | null)[][];
 export type BuffTier = 'common' | 'uncommon' | 'rare' | 'ultimate';
 export type BuffKind = 'passive' | 'active';
 
+export type EventRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export type EventId =
+  | 'pawn_march'
+  | 'double_sprint'
+  | 'supply_reroll'
+  | 'pawn_rebirth'
+  | 'mutual_common_gift'
+  | 'mutual_freeze_center'
+  | 'mutual_pawn_shield'
+  | 'swap_wings'
+  | 'no_capture_truce'
+  | 'swift_winds'
+  | 'knight_swap_all'
+  | 'mutual_uncommon_gift'
+  | 'meteor_rain_pawns'
+  | 'mutual_double_turn'
+  | 'chaos_swap_pair';
+
+export interface EventDef {
+  id: EventId;
+  name: string;
+  rarity: EventRarity;
+  icon: string;
+  shortDesc: string;
+  description: string;
+  /** Duration in half-moves (plies) if the event applies a timed global rule. */
+  durationPlies?: number;
+}
+
+export interface ActiveEventState {
+  id: EventId;
+  name: string;
+  icon: string;
+  rarity: EventRarity;
+  description: string;
+  pliesLeft: number;
+}
+
+export interface PendingEventState {
+  id: string;
+  moveNumber: number;
+  winnerId: EventId;
+}
+
 export type BuffId =
   // Sơ cấp (Common - max 5)
   | 'pawn_sprint'
@@ -227,6 +272,10 @@ export interface GameState {
     choices: BuffDef[];
     selectedNewBuff: null;
   }[];
+  activeEvent?: ActiveEventState | null;
+  pendingEvent?: PendingEventState | null;
+  lastEventMoveNumber?: number;
+  eventHistory?: { moveNumber: number; eventId: EventId }[];
   status: 'playing' | 'finished';
   result: { winner: Color | 'draw'; reason: string } | null;
   settings: GameSettings;

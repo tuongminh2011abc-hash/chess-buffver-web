@@ -1,4 +1,39 @@
 import {
+  getSkillUnavailableReason,
+  getStalemateEscapingSkillsWithContext,
+  pickEmergencySkillActionWithContext,
+  type EmergencySkillResult,
+  type SkillEngineContext,
+} from './activeSkills';
+import {
+  applyEventEffect,
+  createPendingEvent,
+  EVENT_TRIGGER_INTERVAL,
+} from './events';
+
+function decrementActiveEvent(state: GameState): GameState['activeEvent'] {
+  if (!state.activeEvent || state.activeEvent.pliesLeft <= 1) return null;
+  return { ...state.activeEvent, pliesLeft: state.activeEvent.pliesLeft - 1 };
+}
+
+function maybeAttachPendingEvent(nextState: GameState, prevState: GameState): GameState {
+  const completedMoveNum = prevState.fullMoveNumber;
+  if (
+    nextState.status === 'playing' &&
+    !nextState.pendingEvent &&
+    nextState.fullMoveNumber > prevState.fullMoveNumber &&
+    completedMoveNum % EVENT_TRIGGER_INTERVAL === 0 &&
+    completedMoveNum !== (prevState.lastEventMoveNumber ?? 0)
+  ) {
+    const lastId = prevState.eventHistory?.[prevState.eventHistory.length - 1]?.eventId;
+    return {
+      ...nextState,
+      pendingEvent: createPendingEvent(completedMoveNum, lastId),
+    };
+  }
+  return nextState;
+}
+import {
   BUFF_CATALOG,
   DEFAULT_GAME_SETTINGS,
   emptyCaptureReq,
@@ -104,6 +139,10 @@ export function createInitialState(settings: GameSettings = DEFAULT_GAME_SETTING
     pendingPromotion: null,
     pendingBuffDraft: null,
     pendingBuffQueue: [],
+    activeEvent: null,
+    pendingEvent: null,
+    lastEventMoveNumber: 0,
+    eventHistory: [],
     status: 'playing',
     result: null,
     settings,
@@ -500,7 +539,12 @@ function applyMoveOnBoard(board: Board, move: Move): Board {
 }
 
 export function getLegalMovesForGame(state: GameState): Move[] {
-  if (state.status !== 'playing' || state.pendingPromotion || state.pendingBuffDraft) {
+  if (
+    state.status !== 'playing' ||
+    state.pendingPromotion ||
+    state.pendingBuffDraft ||
+    state.pendingEvent
+  ) {
     return [];
   }
 
@@ -525,6 +569,23 @@ export function getLegalMovesForGame(state: GameState): Move[] {
 
   if (state.extraTurnNoCapture) {
     allPseudo = allPseudo.filter((m) => !m.captured);
+  }
+
+  // Active timed symmetric Events
+  if (state.activeEvent && state.activeEvent.pliesLeft > 0) {
+    if (state.activeEvent.id === 'no_capture_truce') {
+      const nonCaps = allPseudo.filter((m) => !m.captured);
+      if (nonCaps.length > 0) allPseudo = nonCaps;
+    } else if (state.activeEvent.id === 'swift_winds') {
+      const capped = allPseudo.filter((m) => {
+        if (m.piece.type !== 'b' && m.piece.type !== 'r' && m.piece.type !== 'q') {
+          return true;
+        }
+        const dist = Math.max(Math.abs(m.to.r - m.from.r), Math.abs(m.to.c - m.from.c));
+        return dist <= 3;
+      });
+      if (capped.length > 0) allPseudo = capped;
+    }
   }
 
   const kingPos = findKing(state.board, color);
@@ -640,18 +701,21 @@ export function refreshCheckAndStatus(state: GameState): GameState {
   }
 
   // Stalemate / no legal moves left (including when kingless and all remaining pieces are blocked)
+  // Skip stalemate if the player owns any usable active skill that can replace their turn or unlock a move.
   if (
     next.status === 'playing' &&
     !next.pendingBuffDraft &&
+    !next.pendingEvent &&
     !next.pendingPromotion &&
     !next.inCheck[next.turn] &&
     countPieces(next.board, next.turn) > 0 &&
-    getLegalMovesForGame(next).length === 0
+    getLegalMovesForGame(next).length === 0 &&
+    !canEscapeStalemateWithSkill(next)
   ) {
     next.status = 'finished';
     next.result = {
       winner: 'draw',
-      reason: `Hòa! ${next.turn === 'w' ? 'Trắng' : 'Đen'} không còn nước đi hợp lệ (hết nước / Stalemate)!`,
+      reason: `Hòa! ${next.turn === 'w' ? 'Trắng' : 'Đen'} không còn nước đi hoặc kỹ năng hợp lệ (hết nước / Stalemate)!`,
     };
   }
 
@@ -1121,6 +1185,8 @@ export function executeMove(
     [hash]: (state.positionCounts[hash] || 0) + 1,
   };
 
+  const nextActiveEvent = decrementActiveEvent(state);
+
   let nextState: GameState = {
     ...state,
     board: nextBoard,
@@ -1139,6 +1205,7 @@ export function executeMove(
     extraTurnNoCapture: nextExtraTurnNoCapture,
     banishedPieces: nextBanished,
     sanctifiedSquares: nextSanctifiedSquares,
+    activeEvent: nextActiveEvent,
     lastUltimateAnim: queenEscaped && queenEscapePos
       ? {
           id: `${Date.now()}_immortal_${Math.random().toString(36).slice(2, 6)}`,
@@ -1187,7 +1254,8 @@ export function executeMove(
     }
   }
 
-  return nextState;
+  // Trigger a CS2-style Event roulette every 15 completed full moves
+  return maybeAttachPendingEvent(nextState, state);
 }
 
 function advanceDraftQueue(state: GameState): GameState {
@@ -1382,6 +1450,7 @@ function finalizeActiveTurnBuff(
       costsTurn && attacker === 'b' && !state.extraTurnPending
         ? state.fullMoveNumber + 1
         : state.fullMoveNumber,
+    activeEvent: costsTurn ? decrementActiveEvent(state) : state.activeEvent,
     lastMove: lastMovePos ?? state.lastMove,
     pendingBuffDraft,
     history: [
@@ -1397,7 +1466,7 @@ function finalizeActiveTurnBuff(
     ],
   };
 
-  return refreshCheckAndStatus(nextState);
+  return maybeAttachPendingEvent(refreshCheckAndStatus(nextState), state);
 }
 
 // === ACTIVE BUFF EXECUTORS ===
@@ -2060,4 +2129,70 @@ export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
     }
   }
   return targets;
+}
+
+// === ACTIVE SKILL REGISTRY ADAPTERS (SINGLE SOURCE OF TRUTH) ===
+
+function getSkillEngineContext(): SkillEngineContext {
+  return {
+    opposite,
+    inBounds,
+    findKing,
+    isSquareAttacked,
+    getLegalMovesForGame,
+    getMovablePieceCount,
+    getKnightJumpTargets,
+    getRookRampageTargets,
+    getRookSnipeTargets,
+    activateFreeBuff,
+    executePawnRetreatAssign,
+    executePawnForwardCapture,
+    executePawnSidestep,
+    executePawnRevive,
+    executeSwapAllies,
+    executePieceStep,
+    executeKnightDoubleJump,
+    executeRookCastleAny,
+    executeRookRampage,
+    executeFreezeEnemy,
+    executeSnipeOrMeteor,
+    executeInstantPromote,
+    executeVoidBanish,
+    executeCelestialJudgment,
+  };
+}
+
+export function getActiveSkillUnavailableReason(
+  state: GameState,
+  defId: BuffId
+): string | null {
+  return getSkillUnavailableReason(state, defId, getSkillEngineContext());
+}
+
+export function getStalemateEscapingSkills(state: GameState): BuffDef[] {
+  return getStalemateEscapingSkillsWithContext(state, getSkillEngineContext());
+}
+
+export function canEscapeStalemateWithSkill(state: GameState): boolean {
+  return getStalemateEscapingSkills(state).length > 0;
+}
+
+export function getEmergencySkillAction(
+  state: GameState
+): EmergencySkillResult | null {
+  return pickEmergencySkillActionWithContext(state, getSkillEngineContext());
+}
+
+export function applyPendingEvent(
+  state: GameState
+): { state: GameState; summary: string } {
+  if (!state.pendingEvent) {
+    return { state, summary: '' };
+  }
+  const { winnerId, moveNumber } = state.pendingEvent;
+  const applied = applyEventEffect(state, winnerId, moveNumber);
+  return {
+    state: refreshCheckAndStatus(applied.state),
+    summary: applied.summary,
+  };
 }

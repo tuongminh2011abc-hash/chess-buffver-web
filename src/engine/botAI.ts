@@ -14,6 +14,7 @@ import {
   executeVoidBanish,
   findKing,
   getKnightJumpTargets,
+  getEmergencySkillAction,
   getLegalMovesForGame,
   getMovablePieceCount,
   getRookRampageTargets,
@@ -438,9 +439,10 @@ function findEnemyPieces(state: GameState, enemy: Color): { pos: Pos; value: num
 function tryChooseActiveBuff(
   state: GameState,
   params: EloParams,
-  legalMoves: Move[]
+  legalMoves: Move[],
+  forceUseSkill = false
 ): BotTurnAction | null {
-  if (Math.random() > params.skillUseChance) return null;
+  if (!forceUseSkill && Math.random() > params.skillUseChance) return null;
 
   const color = state.turn;
   const enemy = opposite(color);
@@ -944,17 +946,34 @@ export async function computeBotTurn(
   state: GameState,
   elo: number
 ): Promise<BotTurnAction> {
-  if (state.status !== 'playing' || state.pendingBuffDraft || state.pendingPromotion) {
+  if (
+    state.status !== 'playing' ||
+    state.pendingBuffDraft ||
+    state.pendingEvent ||
+    state.pendingPromotion
+  ) {
     return { kind: 'none' };
   }
   const params = getEloParams(elo);
   const color = state.turn;
   const legalMoves = getLegalMovesForGame(state);
-  if (legalMoves.length === 0) return { kind: 'none' };
 
-  // 1. Check context-aware Buff/Skill AI
-  const buffAction = tryChooseActiveBuff(state, params, legalMoves);
+  // 1. Check context-aware Buff/Skill AI (also runs when legalMoves is empty
+  //    so the Bot can use a turn-saving skill instead of stalling on stalemate!)
+  const buffAction = tryChooseActiveBuff(state, params, legalMoves, legalMoves.length === 0);
   if (buffAction) return buffAction;
+
+  if (legalMoves.length === 0) {
+    const emergency = getEmergencySkillAction(state);
+    if (emergency) {
+      return {
+        kind: 'buff',
+        nextState: emergency.nextState,
+        label: emergency.label,
+      };
+    }
+    return { kind: 'none' };
+  }
 
   const kingCaptureMoves = legalMoves.filter((m) => m.captured?.type === 'k');
   const promoRow = color === 'w' ? 0 : 7;

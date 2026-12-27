@@ -232,6 +232,33 @@ class SoundManager {
     this.playSciFiSweep(130, 480, 0.35, 0.16);
     this.playNoise(0.2, 2600, 400, 0.12);
   }
+
+  /** Crisp mechanical tick sound for CS2-style event case roulette */
+  eventTick(pitchFactor = 1) {
+    const base = 760 * Math.max(0.65, Math.min(1.4, pitchFactor));
+    this.playTone(base, 0.032, 'triangle', 0.11, base * 0.55);
+  }
+
+  /** Celebratory reveal sound scaled by CS2 event rarity */
+  eventReveal(rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary') {
+    if (rarity === 'legendary') {
+      this.playTone(523.25, 0.22, 'triangle', 0.2);
+      setTimeout(() => this.playTone(659.25, 0.24, 'triangle', 0.22), 110);
+      setTimeout(() => this.playTone(783.99, 0.28, 'triangle', 0.24), 220);
+      setTimeout(() => this.playTone(1046.5, 0.55, 'sine', 0.26), 340);
+      this.playSciFiSweep(260, 1040, 0.65, 0.14);
+    } else if (rarity === 'epic') {
+      this.playTone(440, 0.18, 'triangle', 0.18);
+      setTimeout(() => this.playTone(554.37, 0.2, 'triangle', 0.2), 100);
+      setTimeout(() => this.playTone(659.25, 0.42, 'sine', 0.22), 200);
+    } else if (rarity === 'rare') {
+      this.playTone(392, 0.16, 'triangle', 0.16);
+      setTimeout(() => this.playTone(523.25, 0.34, 'sine', 0.18), 110);
+    } else {
+      this.playTone(349.23, 0.14, 'triangle', 0.14);
+      setTimeout(() => this.playTone(440, 0.24, 'sine', 0.15), 95);
+    }
+  }
 }
 
 export const sound = new SoundManager();

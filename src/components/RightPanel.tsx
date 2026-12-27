@@ -8,6 +8,11 @@ import {
   TIER_LABELS,
 } from '../engine/buffs';
 import {
+  ALL_EVENTS,
+  EVENT_RARITY_META,
+  EVENT_TRIGGER_INTERVAL,
+} from '../engine/events';
+import {
   getEloLabel,
   MAX_BOT_ELO,
   MIN_BOT_ELO,
@@ -99,6 +104,7 @@ interface RightPanelProps {
   onResign: () => void;
   onDraw: () => void;
   activeBuffTarget: ActiveBuffTargetState | null;
+  stalemateEscapeSkills?: BuffDef[];
   onTriggerActiveBuff: (inst: BuffInstance, def: BuffDef) => void;
   onCancelActiveBuff: () => void;
   onlineSession?: OnlineSession | null;
@@ -141,6 +147,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   onResign,
   onDraw,
   activeBuffTarget,
+  stalemateEscapeSkills = [],
   onTriggerActiveBuff,
   onCancelActiveBuff,
   onlineSession,
@@ -223,6 +230,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
       isTurn &&
       viewIndex === null &&
       !game.pendingBuffDraft &&
+      !game.pendingEvent &&
       !game.pendingPromotion;
 
     return (
@@ -560,6 +568,33 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
           {!activeBuffTarget && game.isCheckmateIgnoreKing && (
             <div className="variant-banner warning">
               <span>⚠️ Vua bị chiếu hết! Bạn có thể bỏ qua Vua và đi quân khác.</span>
+            </div>
+          )}
+
+          {!activeBuffTarget &&
+            game.status === 'playing' &&
+            !game.inCheck[game.turn] &&
+            stalemateEscapeSkills.length > 0 && (
+              <div className="variant-banner info">
+                <span>
+                  ⚡ Hết nước đi thường! Hãy dùng kỹ năng ({stalemateEscapeSkills.map((s) => `${s.icon} ${s.name}`).join(', ')}) để thay cho lượt của bạn.
+                </span>
+              </div>
+            )}
+
+          {game.activeEvent && game.activeEvent.pliesLeft > 0 && (
+            <div
+              className="variant-banner info"
+              style={{
+                borderColor: EVENT_RARITY_META[game.activeEvent.rarity].color,
+                background: EVENT_RARITY_META[game.activeEvent.rarity].bg,
+              }}
+            >
+              <span>
+                {game.activeEvent.icon}{' '}
+                <strong>Event {game.activeEvent.name}</strong> (còn{' '}
+                {game.activeEvent.pliesLeft} nửa nước): {game.activeEvent.description}
+              </span>
             </div>
           )}
 
@@ -956,9 +991,42 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
               <strong>Mất Vua:</strong> Nếu Vua bị ăn, Vua biến mất và bên bị ăn Vua sẽ <strong>mất toàn bộ Buff</strong> đang sở hữu, <strong>tất cả điều kiện nhận Buff tăng thêm 1 Tốt</strong>, và chỉ được đi thêm tối đa <strong>15 nước</strong> (tới nước thứ 16 tự động thua; nếu chiếu hết được đối phương trong 15 nước này thì ván cờ <strong>Hòa</strong>). (Ăn Vua không nhận Buff).
             </li>
             <li>
-              <strong>Luật hòa:</strong> Bỏ luật hòa thiếu quân và stalemate. Chỉ hòa khi thỏa thuận, lặp thế cờ 3 lần hoặc luật 50 nước.
+              <strong>Luật hòa:</strong> Bỏ luật hòa thiếu quân. Stalemate (hết nước) chỉ hòa khi người tới lượt không còn cả nước đi hợp lệ lẫn kỹ năng có thể dùng để thay lượt hoặc mở nước đi (ví dụ: <strong>Thiên Thạch</strong>, <strong>Tốt Xung Phong</strong>, <strong>Hồi Sinh Tốt</strong>...). Ngoài ra hòa khi thỏa thuận, lặp thế cờ 3 lần hoặc luật 50 nước.
             </li>
           </ul>
+
+          <h4 style={{ color: '#81b64c', margin: '16px 0 6px 0' }}>
+            🎁 Danh sách Event (Mỗi {EVENT_TRIGGER_INTERVAL} nước quay 1 lần)
+          </h4>
+          <p style={{ fontSize: 12, color: '#bdbab5', margin: '0 0 8px 0' }}>
+            Tất cả Event đều đối xứng và cân bằng cho cả hai bên, chỉ giúp ván đấu kịch tính hơn.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+            {ALL_EVENTS.map((ev) => {
+              const meta = EVENT_RARITY_META[ev.rarity];
+              return (
+                <div
+                  key={ev.id}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 6,
+                    background: 'rgba(255,255,255,0.03)',
+                    borderLeft: `3px solid ${meta.color}`,
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: '#fff', display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <span>{ev.icon}</span>
+                    <span>{ev.name}</span>
+                    <span style={{ fontSize: 10.5, color: meta.color, fontWeight: 800 }}>
+                      ({meta.label})
+                    </span>
+                  </div>
+                  <div style={{ color: '#c4c1bc', marginTop: 2 }}>{ev.description}</div>
+                </div>
+              );
+            })}
+          </div>
 
           <h4 style={{ color: '#81b64c', margin: '12px 0 6px 0' }}>
             ✨ Danh sách Buff theo Cấp Bậc
