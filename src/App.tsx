@@ -2319,7 +2319,9 @@ export function App() {
         <EventRouletteModal
           pendingEvent={game.pendingEvent}
           canConfirm={!onlineSession || onlineSession.isHost}
+          autoCloseSeconds={onlineSession ? 3 : undefined}
           onConfirm={() => {
+            if (!game.pendingEvent) return;
             const { state: next, summary } = applyPendingEvent(game);
             setGame(next);
             setSelectedSquare(null);

@@ -6,6 +6,8 @@ import { sound } from '../utils/sound';
 interface EventRouletteModalProps {
   pendingEvent: PendingEventState;
   canConfirm?: boolean;
+  /** When set (e.g. online mode), automatically apply & close after N seconds once revealed. */
+  autoCloseSeconds?: number;
   onConfirm: () => void;
 }
 
@@ -35,6 +37,7 @@ function createSeededRandom(seedStr: string): () => number {
 export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
   pendingEvent,
   canConfirm = true,
+  autoCloseSeconds,
   onConfirm,
 }) => {
   const winner = useMemo(
@@ -59,6 +62,9 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
 
   const [phase, setPhase] = useState<'announce' | 'spin'>('announce');
   const [countdown, setCountdown] = useState(ANNOUNCE_SECONDS);
+  const [autoCloseLeft, setAutoCloseLeft] = useState<number | null>(null);
+  const onConfirmRef = useRef(onConfirm);
+  onConfirmRef.current = onConfirm;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [translateX, setTranslateX] = useState(0);
@@ -146,6 +152,33 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
     };
   }, [phase, pendingEvent.id, jitterPx]);
 
+  // Auto-apply & return to match in Online mode once revealed (prevents stuck game)
+  useEffect(() => {
+    if (!revealed || !autoCloseSeconds || autoCloseSeconds <= 0) {
+      setAutoCloseLeft(null);
+      return;
+    }
+    setAutoCloseLeft(autoCloseSeconds);
+    const timers: number[] = [];
+    for (let s = 1; s < autoCloseSeconds; s++) {
+      timers.push(
+        window.setTimeout(() => {
+          setAutoCloseLeft(autoCloseSeconds - s);
+        }, s * 1000)
+      );
+    }
+    // Host applies right at `autoCloseSeconds`; guest has a small buffer in case host is slow/offline
+    const delayMs = canConfirm ? autoCloseSeconds * 1000 : (autoCloseSeconds + 2) * 1000;
+    timers.push(
+      window.setTimeout(() => {
+        onConfirmRef.current();
+      }, delayMs)
+    );
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [revealed, autoCloseSeconds, canConfirm, pendingEvent.id]);
+
   if (phase === 'announce') {
     return (
       <div className="event-roulette-backdrop" role="dialog" aria-modal="true">
@@ -228,7 +261,11 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
               <div className="event-reveal-pill">{winner.icon} EVENT TOÀN CỤC</div>
               <h3 className="event-reveal-name">{winner.name}</h3>
               <p className="event-reveal-desc">{winner.description}</p>
-              {canConfirm ? (
+              {autoCloseSeconds ? (
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fde047', marginTop: 6 }}>
+                  ⏱️ Tự động quay lại ván đấu sau {autoCloseLeft ?? autoCloseSeconds}s...
+                </div>
+              ) : canConfirm ? (
                 <button
                   type="button"
                   className="event-confirm-btn"
