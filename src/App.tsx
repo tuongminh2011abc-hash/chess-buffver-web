@@ -100,7 +100,7 @@ export function App() {
   const [activeNav, setActiveNav] = useState('play');
   const [sandboxMode, setSandboxMode] = useState(false);
   const [sandboxTool, setSandboxTool] = useState<SandboxTool>('play');
-  const [activeTab, setActiveTab] = useState<'play' | 'rules'>('play');
+  const [activeTab, setActiveTab] = useState<'play' | 'edit' | 'rules'>('play');
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [soundEnabled, setSoundEnabled] = useState(() => loadAppSettings().soundEnabled);
@@ -1502,10 +1502,12 @@ export function App() {
       setSelectedSquare(null);
       setActiveBuffTarget(null);
       if (next) {
-        setActiveTab('play');
+        setActiveTab('edit');
         setMatchStarted(true);
         setCountdownNum(null);
-        triggerToast('🧪 Đã bật Chế độ Test (Sandbox) — chơi & thêm Buff ngay!');
+        triggerToast('🧪 Đã bật Chế độ Test (Sandbox) — chuyển tab Chỉnh sửa / Ván đấu tự do!');
+      } else {
+        setActiveTab('play');
       }
       return next;
     });

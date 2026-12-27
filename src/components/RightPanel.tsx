@@ -93,8 +93,8 @@ export interface ActiveBuffTargetState {
 
 interface RightPanelProps {
   game: GameState;
-  activeTab: 'play' | 'rules';
-  onChangeTab: (tab: 'play' | 'rules') => void;
+  activeTab: 'play' | 'edit' | 'rules';
+  onChangeTab: (tab: 'play' | 'edit' | 'rules') => void;
   viewIndex: number | null;
   onSelectPly: (idx: number | null) => void;
   onFlipBoard: () => void;
@@ -388,6 +388,14 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         >
           ♟️ Ván đấu
         </button>
+        {sandboxMode && (
+          <button
+            className={`panel-tab ${activeTab === 'edit' ? 'active' : ''}`}
+            onClick={() => onChangeTab('edit')}
+          >
+            🧪 Chỉnh sửa
+          </button>
+        )}
         <button
           className={`panel-tab ${activeTab === 'rules' ? 'active' : ''}`}
           onClick={() => onChangeTab('rules')}
@@ -396,10 +404,9 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         </button>
       </div>
 
-      {activeTab === 'play' ? (
-        <>
-          {sandboxMode &&
-            onSelectSandboxTool &&
+      {activeTab === 'edit' && sandboxMode ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: '8px' }}>
+          {onSelectSandboxTool &&
             onToggleSandboxMode &&
             onSandboxToggleTurn &&
             onSandboxClearBoard &&
@@ -426,6 +433,9 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 onExitSandbox={onToggleSandboxMode}
               />
             )}
+        </div>
+      ) : activeTab === 'play' ? (
+        <>
           {onlineSession && (
             <div
               className="variant-banner info"
