@@ -6,6 +6,7 @@ interface PieceIconProps {
   color: Color;
   className?: string;
   fusionTypes?: PieceType[];
+  fusionBishopColors?: ('light' | 'dark')[];
 }
 
 function getFusionKey(fusionTypes?: PieceType[]): string | null {
@@ -26,6 +27,7 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
   color,
   className = 'w-full h-full',
   fusionTypes,
+  fusionBishopColors,
 }) => {
   const uid = useId().replace(/:/g, '');
   const clipId = `neo-clip-${type}-${color}-${uid}`;
@@ -40,6 +42,10 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
 
   // === BESPOKE FUSED PIECE MODELS ===
   const fusionKey = getFusionKey(fusionTypes);
+  const isDarkBishop =
+    !!fusionBishopColors &&
+    fusionBishopColors.includes('dark') &&
+    !fusionBishopColors.includes('light');
   if (fusionKey) {
     // 1. Queen + Knight: Royal Crowned Knight (Mã đội vương miện Hậu)
     if (fusionKey === 'q+n') {
@@ -94,7 +100,13 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
           {/* Bishop mitre crown */}
           <circle cx="22.5" cy="5.8" r="2.1" fill={goldLight} stroke={stroke} strokeWidth="1.4" />
           <path d={mitreTop} fill={fill} stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
-          <path d="M19.8 14.2h5.4M22.5 11.5v5.4" stroke={accent} strokeWidth="1.8" strokeLinecap="round" />
+          {/* + for light-square Bishop, - for dark-square Bishop */}
+          <path
+            d={isDarkBishop ? 'M19.4 14.5h6.2' : 'M19.8 14.2h5.4M22.5 11.5v5.4'}
+            stroke={accent}
+            strokeWidth={isDarkBishop ? '2.2' : '1.8'}
+            strokeLinecap="round"
+          />
           {/* Rook fortress body */}
           <path d={rookBase} fill={fill} />
           <rect x="23" y="0" width="22" height="45" fill={shade} clipPath={`url(#${clipId})`} />
@@ -111,16 +123,28 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
         'M15.5 22c0-3.2 2.2-5 3.6-7.6-1.2.4-2.8 1-3.8 1-1.3 0-2.2-.9-2.2-2 0-.8.5-1.5 1-2.2l2.8-3.3c.7-.8 1.2-1.7 1.6-2.9l.8-1.4c.6 0 1.6.5 2.3 1.4 1.2-.4 2.3-.4 3.2-.1 4.6 1.7 6.3 6.2 6.3 12.1V22H15.5z';
       const towerBase =
         'M10.5 21h24v4l-2.8 2.4v5.6l2.4 2.5v2H10.9v-2l2.4-2.5v-5.6L10.5 25v-4z';
+      const knightClipId = `${clipId}-kn`;
       return (
         <svg viewBox="0 0 45 45" className={className}>
-          <path d={knightCrest} fill={fill} stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
+          <defs>
+            <clipPath id={clipId}>
+              <path d={towerBase} />
+            </clipPath>
+            <clipPath id={knightClipId}>
+              <path d={knightCrest} />
+            </clipPath>
+          </defs>
+          <path d={knightCrest} fill={fill} />
+          <rect x="24" y="0" width="21" height="25" fill={shade} clipPath={`url(#${knightClipId})`} />
+          <path d={knightCrest} fill="none" stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
           <circle cx="19.5" cy="9.2" r="1.2" fill={detail} />
           {/* Rook battlements collar */}
           <rect x="10.2" y="19" width="4.2" height="4.2" fill={fill} stroke={stroke} strokeWidth="1.5" />
           <rect x="20.4" y="19" width="4.2" height="4.2" fill={fill} stroke={stroke} strokeWidth="1.5" />
           <rect x="30.6" y="19" width="4.2" height="4.2" fill={shade} stroke={stroke} strokeWidth="1.5" />
-          <path d={towerBase} fill={fill} stroke={stroke} strokeWidth="1.9" strokeLinejoin="round" />
-          <rect x="23" y="21" width="11.5" height="16" fill={shade} opacity="0.55" />
+          <path d={towerBase} fill={fill} />
+          <rect x="23" y="19" width="22" height="22" fill={shade} clipPath={`url(#${clipId})`} />
+          <path d={towerBase} fill="none" stroke={stroke} strokeWidth="1.9" strokeLinejoin="round" />
           <path d="M13.5 32.8h18" stroke={stroke} strokeWidth="1.4" strokeLinecap="round" />
           <rect x="9.5" y="36.5" width="26" height="4" rx="1.6" fill={accent} stroke={stroke} strokeWidth="1.8" />
         </svg>
@@ -174,8 +198,13 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
           <path d={knightBody} fill={fill} />
           <rect x="25" y="0" width="20" height="45" fill={shade} clipPath={`url(#${clipId})`} />
           <path d={knightBody} fill="none" stroke={stroke} strokeWidth="1.9" strokeLinejoin="round" />
-          {/* Bishop cross emblem on shoulder */}
-          <path d="M23.5 26.5h6M26.5 23.5v6" stroke={accent} strokeWidth="2.1" strokeLinecap="round" />
+          {/* + for light-square Bishop, - for dark-square Bishop */}
+          <path
+            d={isDarkBishop ? 'M23 26.5h7' : 'M23.5 26.5h6M26.5 23.5v6'}
+            stroke={accent}
+            strokeWidth={isDarkBishop ? '2.4' : '2.1'}
+            strokeLinecap="round"
+          />
           <circle cx="17.2" cy="14.6" r="1.2" fill={detail} />
           <rect x="10" y="36.5" width="25" height="4" rx="1.6" fill={accent} stroke={stroke} strokeWidth="1.8" />
         </svg>
@@ -197,7 +226,13 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
           <path d={body} fill={fill} />
           <rect x="23" y="0" width="22" height="45" fill={shade} clipPath={`url(#${clipId})`} />
           <path d={body} fill="none" stroke={stroke} strokeWidth="1.9" strokeLinejoin="round" />
-          <path d="M19.8 24.5h5.4M22.5 21.8v5.4" stroke={accent} strokeWidth="1.9" strokeLinecap="round" />
+          {/* + for light-square Bishop, - for dark-square Bishop */}
+          <path
+            d={isDarkBishop ? 'M19.4 24.5h6.2' : 'M19.8 24.5h5.4M22.5 21.8v5.4'}
+            stroke={accent}
+            strokeWidth={isDarkBishop ? '2.3' : '1.9'}
+            strokeLinecap="round"
+          />
           <rect x="10.5" y="36.5" width="24" height="4" rx="1.6" fill={accent} stroke={stroke} strokeWidth="1.8" />
         </svg>
       );

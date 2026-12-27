@@ -2246,9 +2246,13 @@ export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
   const seen = new Set<string>();
 
   for (const rk of rooks) {
-    if (rk.r !== backRank) continue;
-    const isConnected = rooks.some((other) => areRooksConnected(board, rk, other));
-    if (!isConnected) continue;
+    // Allow sniping from EITHER connected rook as long as at least one of the pair is on the back rank
+    const hasConnectedBackRankPair = rooks.some(
+      (other) =>
+        areRooksConnected(board, rk, other) &&
+        (rk.r === backRank || other.r === backRank)
+    );
+    if (!hasConnectedBackRankPair) continue;
 
     for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       let nr = rk.r + dr;

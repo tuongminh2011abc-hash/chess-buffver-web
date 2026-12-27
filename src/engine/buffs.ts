@@ -279,9 +279,9 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'rare',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Xe hàng cuối bắn hạ khi 2 Xe liên kết',
-    description: 'Chủ động (Tốn lượt): Khi 2 Xe đang liên kết với nhau, Xe đứng ở hàng ngang cuối cùng (hàng 1/8) có thể bắn hạ từ xa 1 Tốt, Mã hoặc Tượng địch trong tầm.',
-    detailNotes: 'Điều kiện kích hoạt: (1) Bạn phải còn đủ 2 Xe và giữa 2 Xe không có quân cản trên cùng hàng/cột (hiện dây nối xanh lam). (2) Ít nhất 1 Xe đang đứng ở hàng cuối (hàng 1 với Trắng, hàng 8 với Đen). Chỉ bắn được Tốt/Mã/Tượng địch trên đường thẳng của Xe đó.',
+    shortDesc: '2 Xe liên kết (1 Xe hàng cuối) bắn hạ Tốt/Mã/Tượng',
+    description: 'Chủ động (Tốn lượt): Khi 2 Xe đang liên kết với nhau và có ít nhất 1 Xe đứng ở hàng ngang cuối cùng (hàng 1/8), CẢ HAI Xe đều có thể bắn hạ từ xa 1 Tốt, Mã hoặc Tượng địch trong tầm thẳng.',
+    detailNotes: 'Điều kiện kích hoạt: (1) Còn đủ 2 Xe và giữa 2 Xe không có quân cản trên cùng hàng/cột (hiện dây nối xanh lam). (2) Ít nhất 1 trong 2 Xe đang đứng ở hàng cuối (hàng 1 với Trắng, hàng 8 với Đen). Cả 2 Xe liên kết đều bắn được Tốt/Mã/Tượng địch trên đường thẳng của mình.',
     icon: '🎯',
   },
   double_turn: {

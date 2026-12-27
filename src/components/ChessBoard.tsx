@@ -424,6 +424,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                       type={piece.type}
                       color={piece.color}
                       fusionTypes={piece.fusionTypes}
+                      fusionBishopColors={piece.fusionBishopColors}
                     />
                     {piece.fusionTypes && piece.fusionTypes.length > 1 && (() => {
                       const label = piece.fusionTypes.map((t) => PIECE_NAMES_VI[t]).join(' + ');
@@ -832,6 +833,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             type={dragState.piece.type}
             color={dragState.piece.color}
             fusionTypes={dragState.piece.fusionTypes}
+            fusionBishopColors={dragState.piece.fusionBishopColors}
           />
         </div>
       )}
