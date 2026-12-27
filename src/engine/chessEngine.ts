@@ -25,14 +25,16 @@ function maybeAttachPendingEvent(nextState: GameState, prevState: GameState): Ga
     completedMoveNum % EVENT_TRIGGER_INTERVAL === 0 &&
     completedMoveNum !== (prevState.lastEventMoveNumber ?? 0)
   ) {
-    const lastId = prevState.eventHistory?.[prevState.eventHistory.length - 1]?.eventId;
+    const playedIds = (prevState.eventHistory ?? []).map((h) => h.eventId);
+    const pending = createPendingEvent(
+      completedMoveNum,
+      playedIds,
+      getBoardSize(nextState.board)
+    );
+    if (!pending) return nextState;
     return {
       ...nextState,
-      pendingEvent: createPendingEvent(
-        completedMoveNum,
-        lastId,
-        getBoardSize(nextState.board)
-      ),
+      pendingEvent: pending,
     };
   }
   return nextState;
@@ -55,6 +57,7 @@ import type {
   BuffTier,
   CapturePieceKey,
   Color,
+  EventId,
   GameSettings,
   GameState,
   Move,
@@ -199,6 +202,8 @@ export function canFusePieces(p1: Piece | null | undefined, p2: Piece | null | u
   const t1 = getPieceTypes(p1);
   const t2 = getPieceTypes(p2);
   if (t1.includes('k') || t2.includes('k')) return false;
+  // Two Bishops cannot fuse together
+  if (t1.includes('b') && t2.includes('b')) return false;
   const p1HasQ = t1.includes('q');
   const p2HasQ = t2.includes('q');
   if (p1HasQ && p2HasQ) return false;
@@ -2394,6 +2399,27 @@ export function getEmergencySkillAction(
   return pickEmergencySkillActionWithContext(state, getSkillEngineContext());
 }
 
+export function isSquareControlledByAny(state: GameState, board: Board, pos: Pos): boolean {
+  return (
+    isSquareAttacked(board, pos, 'w', state) ||
+    isSquareAttacked(board, pos, 'b', state)
+  );
+}
+
+export function applyEventWithEngine(
+  state: GameState,
+  eventId: EventId,
+  moveNumber: number
+): { state: GameState; summary: string } {
+  const applied = applyEventEffect(state, eventId, moveNumber, (b, pos) =>
+    isSquareControlledByAny(state, b, pos)
+  );
+  return {
+    state: refreshCheckAndStatus(applied.state),
+    summary: applied.summary,
+  };
+}
+
 export function applyPendingEvent(
   state: GameState
 ): { state: GameState; summary: string } {
@@ -2401,9 +2427,5 @@ export function applyPendingEvent(
     return { state, summary: '' };
   }
   const { winnerId, moveNumber } = state.pendingEvent;
-  const applied = applyEventEffect(state, winnerId, moveNumber);
-  return {
-    state: refreshCheckAndStatus(applied.state),
-    summary: applied.summary,
-  };
+  return applyEventWithEngine(state, winnerId, moveNumber);
 }

@@ -186,6 +186,7 @@ export interface UltimateAnimEvent {
   type:
     | 'instant_promote'
     | 'meteor_strike'
+    | 'meteor_rain'
     | 'queen_immortal'
     | 'queen_frenzy'
     | 'void_banish'
@@ -197,6 +198,9 @@ export interface UltimateAnimEvent {
   };
   meteorStrike?: {
     targetPos: Pos;
+  };
+  meteorRain?: {
+    targets: Pos[];
   };
   queenImmortal?: {
     fromPos: Pos;

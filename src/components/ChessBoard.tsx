@@ -77,7 +77,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   sanctifiedSquares,
   giftBoxes = [],
   boardExpandTrigger = null,
-  meteorRain = null,
   isReviewMode,
   premoves = [],
   onCancelPremove,
@@ -107,8 +106,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   const boardSize = displayBoard.length || 8;
   const [expandingAnim, setExpandingAnim] = useState(false);
   const lastExpandRef = useRef<number | null>(null);
-  const [activeMeteorRainTargets, setActiveMeteorRainTargets] = useState<Pos[]>([]);
-  const lastRainIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (boardExpandTrigger && boardExpandTrigger !== lastExpandRef.current) {
@@ -118,15 +115,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       return () => clearTimeout(t);
     }
   }, [boardExpandTrigger]);
-
-  useEffect(() => {
-    if (meteorRain && meteorRain.id !== lastRainIdRef.current) {
-      lastRainIdRef.current = meteorRain.id;
-      setActiveMeteorRainTargets(meteorRain.targets);
-      const t = setTimeout(() => setActiveMeteorRainTargets([]), 1600);
-      return () => clearTimeout(t);
-    }
-  }, [meteorRain]);
 
   useEffect(() => {
     if (!dragState) return;
@@ -230,7 +218,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       className={`board-wrapper${
         expandingAnim ? ' board-expanding' : ''
       }${
-        activeUltimateAnim?.type === 'meteor_strike' || activeMeteorRainTargets.length > 0
+        activeUltimateAnim?.type === 'meteor_strike' || activeUltimateAnim?.type === 'meteor_rain'
           ? ' vfx-shake-heavy'
           : activeUltimateAnim?.type === 'celestial_judgment'
             ? ' vfx-shake'
@@ -269,7 +257,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             const showRankCoord = cScreenIdx === 0;
             const showFileCoord = rScreenIdx === boardSize - 1;
             const giftHere = giftBoxes.find((g) => g.r === r && g.c === c);
-            const meteorRainHere = activeMeteorRainTargets.some((m) => m.r === r && m.c === c);
 
             return (
               <div
@@ -313,12 +300,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                   </div>
                 )}
 
-                {/* Meteor Rain 4-square flash */}
-                {meteorRainHere && (
-                  <div className="meteor-rain-flash">
-                    <span>☄️</span>
-                  </div>
-                )}
+                {/* Meteor Rain uses full UltimateVFXOverlay meteor animation */}
 
                 {/* Permanent Celestial Judgment cracked-earth mark */}
                 {sanctifiedSquares?.some((sq) => sq.r === r && sq.c === c) && (
@@ -438,13 +420,32 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                       });
                     }}
                   >
-                    <ChessPieceSvg type={piece.type} color={piece.color} />
+                    <ChessPieceSvg
+                      type={piece.type}
+                      color={piece.color}
+                      fusionTypes={piece.fusionTypes}
+                    />
                     {piece.fusionTypes && piece.fusionTypes.length > 1 && (() => {
-                      const secondary = piece.fusionTypes.find((t) => t !== piece.type);
                       const label = piece.fusionTypes.map((t) => PIECE_NAMES_VI[t]).join(' + ');
                       const bishopNote = piece.fusionBishopColors?.length
                         ? ` (đi chéo trên ô ${piece.fusionBishopColors.map((c) => (c === 'light' ? 'trắng' : 'đen')).join('/')})`
                         : '';
+                      const knownKeys = ['q+n', 'r+b', 'r+n', 'r+p', 'b+n', 'b+p', 'n+p'];
+                      const sortedKey = Array.from(new Set(piece.fusionTypes))
+                        .sort((a, b) => ['q', 'r', 'b', 'n', 'p', 'k'].indexOf(a) - ['q', 'r', 'b', 'n', 'p', 'k'].indexOf(b))
+                        .join('+');
+                      if (knownKeys.includes(sortedKey)) {
+                        return (
+                          <span
+                            className="fused-piece-badge"
+                            style={{ width: 15, height: 15, fontSize: 8 }}
+                            title={`Dung hợp: ${label}${bishopNote} • Không nhập thành / phong cấp`}
+                          >
+                            🧬
+                          </span>
+                        );
+                      }
+                      const secondary = piece.fusionTypes.find((t) => t !== piece.type);
                       return (
                         <span
                           className="fused-piece-badge"
@@ -804,7 +805,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
       {/* Ultimate Skill Time-Freeze VFX Overlay */}
       {activeUltimateAnim && (
-        <UltimateVFXOverlay event={activeUltimateAnim} flipped={flipped} />
+        <UltimateVFXOverlay
+          event={activeUltimateAnim}
+          flipped={flipped}
+          boardSize={boardSize}
+        />
       )}
 
       {/* Floating enlarged dragged piece */}
@@ -823,7 +828,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             transition: 'transform 0.08s ease-out',
           }}
         >
-          <ChessPieceSvg type={dragState.piece.type} color={dragState.piece.color} />
+          <ChessPieceSvg
+            type={dragState.piece.type}
+            color={dragState.piece.color}
+            fusionTypes={dragState.piece.fusionTypes}
+          />
         </div>
       )}
 

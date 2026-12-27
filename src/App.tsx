@@ -43,11 +43,12 @@ import {
   recordBotMatchOutcome,
   type BotConfig,
 } from './engine/botAI';
-import { applyEventEffect, createPendingEvent } from './engine/events';
+import { createPendingEvent } from './engine/events';
 import type { BuffId, Color, EventId, UltimateAnimEvent } from './engine/types';
 import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
+  applyEventWithEngine,
   applyPendingEvent,
   canFusePieces,
   createInitialState,
@@ -78,7 +79,6 @@ import {
   inBounds,
   isSquareAttacked,
   opposite,
-  refreshCheckAndStatus,
   rejectBuffDraft,
   replaceBuffFromDraft,
   rerollBuffDraft,
@@ -226,6 +226,11 @@ export function App() {
       duration = 1750;
       sound.meteorIncoming();
       setTimeout(() => sound.meteorImpact(), 720);
+    } else if (anim.type === 'meteor_rain') {
+      duration = 1850;
+      sound.meteorIncoming();
+      setTimeout(() => sound.meteorImpact(), 720);
+      setTimeout(() => sound.meteorImpact(), 860);
     } else if (anim.type === 'queen_immortal') {
       duration = 1600;
       sound.immortalTrigger();
@@ -1498,7 +1503,9 @@ export function App() {
       setActiveBuffTarget(null);
       if (next) {
         setActiveTab('play');
-        triggerToast('🧪 Đã bật Chế độ Test (Sandbox)!');
+        setMatchStarted(true);
+        setCountdownNum(null);
+        triggerToast('🧪 Đã bật Chế độ Test (Sandbox) — chơi & thêm Buff ngay!');
       }
       return next;
     });
@@ -1592,13 +1599,18 @@ export function App() {
     setSelectedSquare(null);
     setActiveBuffTarget(null);
     setGame((prev) => {
+      const playedIds = (prev.eventHistory ?? []).map((h) => h.eventId);
       const pending = eventId
         ? {
             id: `sb_evt_${eventId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             moveNumber: prev.fullMoveNumber,
             winnerId: eventId,
           }
-        : createPendingEvent(prev.fullMoveNumber, undefined, prev.board.length);
+        : createPendingEvent(prev.fullMoveNumber, playedIds, prev.board.length);
+      if (!pending) {
+        triggerToast('ℹ️ Tất cả Event đã được quay hết trong ván này!');
+        return prev;
+      }
       return {
         ...prev,
         status: 'playing',
@@ -1613,13 +1625,13 @@ export function App() {
     setActiveBuffTarget(null);
     let summaryText = '';
     setGame((prev) => {
-      const applied = applyEventEffect(
+      const applied = applyEventWithEngine(
         { ...prev, status: 'playing', result: null, pendingEvent: null },
         eventId,
         prev.fullMoveNumber
       );
       summaryText = applied.summary;
-      return refreshCheckAndStatus(applied.state);
+      return applied.state;
     });
     if (summaryText) triggerToast(summaryText);
   };

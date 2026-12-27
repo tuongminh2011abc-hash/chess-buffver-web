@@ -165,26 +165,25 @@ export function getEventDef(id: EventId): EventDef {
 }
 
 export function rollRandomEvent(
-  excludeLastId?: EventId,
+  excludeIds: EventId[] | EventId = [],
   boardSize = 8
-): EventDef {
-  let pool = ALL_EVENTS;
+): EventDef | null {
+  const excluded = new Set(Array.isArray(excludeIds) ? excludeIds : [excludeIds]);
+  let pool = ALL_EVENTS.filter((e) => !excluded.has(e.id));
   if (boardSize >= 9) {
     pool = pool.filter((e) => e.id !== 'expand_board_9x9');
   }
-  if (excludeLastId) {
-    const filtered = pool.filter((e) => e.id !== excludeLastId);
-    if (filtered.length > 0) pool = filtered;
-  }
+  if (pool.length === 0) return null;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
 export function createPendingEvent(
   moveNumber: number,
-  excludeLastId?: EventId,
+  excludeIds: EventId[] | EventId = [],
   boardSize = 8
-): PendingEventState {
-  const winner = rollRandomEvent(excludeLastId, boardSize);
+): PendingEventState | null {
+  const winner = rollRandomEvent(excludeIds, boardSize);
+  if (!winner) return null;
   return {
     id: `evt_${moveNumber}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     moveNumber,
@@ -213,24 +212,68 @@ function addBuffInstance(
   });
 }
 
-function pickGiftBoxSquare(board: Board, existing: GiftBox[]): Pos | null {
+function pickGiftBoxSquare(
+  board: Board,
+  existing: GiftBox[],
+  isControlled?: (board: Board, pos: Pos) => boolean
+): Pos | null {
   const size = board.length;
   const occupiedGift = new Set(existing.map((g) => `${g.r},${g.c}`));
-  const midLow = Math.floor((size - 1) / 2) - 1;
-  const midHigh = Math.ceil((size - 1) / 2) + 1;
-  const centerEmpties: Pos[] = [];
-  const allEmpties: Pos[] = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      if (board[r][c] || occupiedGift.has(`${r},${c}`)) continue;
-      allEmpties.push({ r, c });
-      if (r >= midLow && r <= midHigh && c >= 1 && c <= size - 2) {
-        centerEmpties.push({ r, c });
-      }
+
+  // Build row priority bands:
+  // - Standard 8x8: center 2 rows [3, 4], then [2, 5], [1, 6], [0, 7]
+  // - Expanded 9x9: exact center row [4], then [3, 5], [2, 6], [1, 7], [0, 8]
+  const rowBands: number[][] = [];
+  if (size % 2 === 1) {
+    const mid = Math.floor(size / 2);
+    rowBands.push([mid]);
+    for (let d = 1; mid - d >= 0 || mid + d < size; d++) {
+      const band: number[] = [];
+      if (mid - d >= 0) band.push(mid - d);
+      if (mid + d < size) band.push(mid + d);
+      rowBands.push(band);
+    }
+  } else {
+    const low = size / 2 - 1;
+    const high = size / 2;
+    rowBands.push([low, high]);
+    for (let d = 1; low - d >= 0 || high + d < size; d++) {
+      const band: number[] = [];
+      if (low - d >= 0) band.push(low - d);
+      if (high + d < size) band.push(high + d);
+      rowBands.push(band);
     }
   }
-  const pool = centerEmpties.length > 0 ? centerEmpties : allEmpties;
-  return pool.length > 0 ? pickOne(pool) : null;
+
+  // Pass 1: empty AND not controlled by either side (center rows first, then outward)
+  if (isControlled) {
+    for (const band of rowBands) {
+      const safe: Pos[] = [];
+      for (const r of band) {
+        for (let c = 0; c < size; c++) {
+          if (board[r][c] || occupiedGift.has(`${r},${c}`)) continue;
+          if (!isControlled(board, { r, c })) {
+            safe.push({ r, c });
+          }
+        }
+      }
+      if (safe.length > 0) return pickOne(safe);
+    }
+  }
+
+  // Pass 2: fallback to empty squares (still preferring center rows first)
+  for (const band of rowBands) {
+    const empties: Pos[] = [];
+    for (const r of band) {
+      for (let c = 0; c < size; c++) {
+        if (!board[r][c] && !occupiedGift.has(`${r},${c}`)) {
+          empties.push({ r, c });
+        }
+      }
+    }
+    if (empties.length > 0) return pickOne(empties);
+  }
+  return null;
 }
 
 function posToAlg(pos: Pos, size: number): string {
@@ -245,7 +288,8 @@ function posToAlg(pos: Pos, size: number): string {
 export function applyEventEffect(
   state: GameState,
   eventId: EventId,
-  moveNumber: number
+  moveNumber: number,
+  isControlled?: (board: Board, pos: Pos) => boolean
 ): { state: GameState; summary: string } {
   const def = EVENT_CATALOG[eventId];
   let board = cloneBoardLocal(state.board);
@@ -268,6 +312,7 @@ export function applyEventEffect(
   let activeEvent = state.activeEvent ?? null;
   let lastBoardExpandAt = state.lastBoardExpandAt ?? null;
   let lastMeteorRain: GameState['lastMeteorRain'] = null;
+  let lastUltimateAnim: GameState['lastUltimateAnim'] = state.lastUltimateAnim ?? null;
   let summary = `${def.icon} Event: ${def.name} — ${def.shortDesc}`;
 
   switch (eventId) {
@@ -319,7 +364,7 @@ export function applyEventEffect(
     }
 
     case 'mutual_common_gift': {
-      const sq = pickGiftBoxSquare(board, giftBoxes);
+      const sq = pickGiftBoxSquare(board, giftBoxes, isControlled);
       if (sq) {
         giftBoxes.push({
           id: `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -335,7 +380,7 @@ export function applyEventEffect(
     }
 
     case 'mutual_uncommon_gift': {
-      const sq = pickGiftBoxSquare(board, giftBoxes);
+      const sq = pickGiftBoxSquare(board, giftBoxes, isControlled);
       if (sq) {
         giftBoxes.push({
           id: `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -469,6 +514,12 @@ export function applyEventEffect(
         id: `rain_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         targets: hits,
       };
+      lastUltimateAnim = {
+        id: `rain_vfx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'meteor_rain',
+        color: state.turn,
+        meteorRain: { targets: hits },
+      };
       const hitLabels = hits.map((h) => posToAlg(h, size)).join(', ');
       summary =
         destroyed.length > 0
@@ -576,6 +627,7 @@ export function applyEventEffect(
       activeEvent,
       lastBoardExpandAt,
       lastMeteorRain,
+      lastUltimateAnim,
       pendingEvent: null,
       lastEventMoveNumber: moveNumber,
       eventHistory: [...(state.eventHistory ?? []), { moveNumber, eventId }],

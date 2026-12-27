@@ -6,14 +6,16 @@ import { ChessPieceSvg } from './ChessPieces';
 interface UltimateVFXOverlayProps {
   event: UltimateAnimEvent;
   flipped: boolean;
+  boardSize?: number;
 }
 
-function toBoardPercent(pos: Pos, flipped: boolean): { x: number; y: number } {
-  const col = flipped ? 7 - pos.c : pos.c;
-  const row = flipped ? 7 - pos.r : pos.r;
+function toBoardPercent(pos: Pos, flipped: boolean, boardSize = 8): { x: number; y: number } {
+  const col = flipped ? boardSize - 1 - pos.c : pos.c;
+  const row = flipped ? boardSize - 1 - pos.r : pos.r;
+  const cellPct = 100 / boardSize;
   return {
-    x: (col + 0.5) * 12.5,
-    y: (row + 0.5) * 12.5,
+    x: (col + 0.5) * cellPct,
+    y: (row + 0.5) * cellPct,
   };
 }
 
@@ -29,6 +31,11 @@ const BANNER_META: Record<
   meteor_strike: {
     title: '☄️ THIÊN THẠCH',
     subtitle: 'Giáng lâm hủy diệt',
+    variant: 'meteor',
+  },
+  meteor_rain: {
+    title: '☄️ MƯA THIÊN THẠCH',
+    subtitle: '4 thiên thạch rơi ngẫu nhiên!',
     variant: 'meteor',
   },
   queen_immortal: {
@@ -311,7 +318,11 @@ function DetailedImpactCrackSvg({ variant }: { variant: 'meteor' | 'lightning' }
   );
 }
 
-export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(({ event, flipped }) => {
+export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(({
+  event,
+  flipped,
+  boardSize = 8,
+}) => {
   const banner = BANNER_META[event.type];
   const [morphedToQueen, setMorphedToQueen] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -339,7 +350,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
   // Compute target pixel position on screen for Portal-based off-screen flight
   const getPortalTargetStyle = (pos: Pos): React.CSSProperties | null => {
     if (!boardRect) return null;
-    const pct = toBoardPercent(pos, flipped);
+    const pct = toBoardPercent(pos, flipped, boardSize);
     return {
       left: `${boardRect.left + (boardRect.width * pct.x) / 100}px`,
       top: `${boardRect.top + (boardRect.height * pct.y) / 100}px`,
@@ -510,111 +521,121 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
         );
       })()}
 
-      {/* 2. METEOR STRIKE — Full-viewport Portal flight from outside the screen/board + Crater on board */}
-      {event.type === 'meteor_strike' && event.meteorStrike && (() => {
-        const target = toBoardPercent(event.meteorStrike.targetPos, flipped);
-        const portalStyle = getPortalTargetStyle(event.meteorStrike.targetPos);
+      {/* 2. METEOR STRIKE / METEOR RAIN — Full-viewport Portal flight + Crater on board */}
+      {((event.type === 'meteor_strike' && event.meteorStrike) ||
+        (event.type === 'meteor_rain' && event.meteorRain && event.meteorRain.targets.length > 0)) && (() => {
+        const targets =
+          event.type === 'meteor_rain'
+            ? event.meteorRain!.targets
+            : [event.meteorStrike!.targetPos];
         return (
           <>
-            {/* Board-anchored lock reticle & crater */}
-            <div
-              style={{
-                left: `${target.x}%`,
-                top: `${target.y}%`,
-                width: '40%',
-                height: '40%',
-                transform: 'translate(-50%, -50%)',
-              }}
-              className="vfx-abs-center"
-            >
-              <svg viewBox="0 0 120 120" className="vfx-meteor-lock-reticle">
-                <circle cx="60" cy="60" r="34" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="2.5" strokeDasharray="8 5" />
-                <circle cx="60" cy="60" r="18" fill="none" stroke="#fde047" strokeWidth="1.8" />
-                <path d="M60 16 L60 32 M60 88 L60 104 M16 60 L32 60 M88 60 L104 60" stroke="#fb923c" strokeWidth="2.8" strokeLinecap="round" />
-              </svg>
+            {targets.map((targetPos, tIdx) => {
+              const target = toBoardPercent(targetPos, flipped, boardSize);
+              const portalStyle = getPortalTargetStyle(targetPos);
+              return (
+                <React.Fragment key={`meteor_${tIdx}_${targetPos.r}_${targetPos.c}`}>
+                  {/* Board-anchored lock reticle & crater */}
+                  <div
+                    style={{
+                      left: `${target.x}%`,
+                      top: `${target.y}%`,
+                      width: '40%',
+                      height: '40%',
+                      transform: 'translate(-50%, -50%)',
+                    }}
+                    className="vfx-abs-center"
+                  >
+                    <svg viewBox="0 0 120 120" className="vfx-meteor-lock-reticle">
+                      <circle cx="60" cy="60" r="34" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="2.5" strokeDasharray="8 5" />
+                      <circle cx="60" cy="60" r="18" fill="none" stroke="#fde047" strokeWidth="1.8" />
+                      <path d="M60 16 L60 32 M60 88 L60 104 M16 60 L32 60 M88 60 L104 60" stroke="#fb923c" strokeWidth="2.8" strokeLinecap="round" />
+                    </svg>
 
-              <div className="vfx-meteor-impact-flash" />
-              <div className="vfx-meteor-ring vfx-meteor-shockwave" />
-              <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" />
+                    <div className="vfx-meteor-impact-flash" />
+                    <div className="vfx-meteor-ring vfx-meteor-shockwave" />
+                    <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" />
 
-              {IMPACT_PARTICLES.map((pt, i) => (
-                <span
-                  key={i}
-                  className={`vfx-impact-particle ${pt.isHot ? 'hot' : 'rock'}`}
-                  style={
-                    {
-                      '--px': pt.px,
-                      '--py': pt.py,
-                      '--prot': pt.prot,
-                      width: pt.psize,
-                      height: pt.psize,
-                      animationDelay: pt.pdelay,
-                    } as React.CSSProperties
-                  }
-                />
-              ))}
-
-              {RISING_EMBERS.map((em, i) => (
-                <span
-                  key={i}
-                  className="vfx-rising-ember"
-                  style={
-                    {
-                      left: em.left,
-                      top: em.top,
-                      width: em.size,
-                      height: em.size,
-                      '--dx': em.dx,
-                      animationDelay: em.delay,
-                    } as React.CSSProperties
-                  }
-                />
-              ))}
-
-              {/* ~1.5x1.5 square detailed scorched crack */}
-              <div style={{ position: 'relative', width: '52%', height: '52%' }}>
-                <DetailedImpactCrackSvg variant="meteor" />
-              </div>
-            </div>
-
-            {/* Viewport-level Portal so the meteor flies freely from outside the board/panel into the target */}
-            {portalStyle &&
-              createPortal(
-                <div className="vfx-portal-root">
-                  <div className="vfx-portal-target" style={portalStyle}>
-                    <div className="vfx-meteor-ghost vfx-meteor-ghost-3">
-                      <DetailedMeteorSvg isGhost ghostIdx={3} />
-                    </div>
-                    <div className="vfx-meteor-ghost vfx-meteor-ghost-2">
-                      <DetailedMeteorSvg isGhost ghostIdx={2} />
-                    </div>
-                    <div className="vfx-meteor-ghost vfx-meteor-ghost-1">
-                      <DetailedMeteorSvg isGhost ghostIdx={1} />
-                    </div>
-
-                    {FLIGHT_SPARKS.map((sp, i) => (
+                    {IMPACT_PARTICLES.map((pt, i) => (
                       <span
                         key={i}
-                        className="vfx-meteor-flight-spark"
+                        className={`vfx-impact-particle ${pt.isHot ? 'hot' : 'rock'}`}
                         style={
                           {
-                            '--sx': sp.offsetX,
-                            '--sy': sp.offsetY,
-                            width: sp.size,
-                            height: sp.size,
-                            animationDelay: sp.delay,
+                            '--px': pt.px,
+                            '--py': pt.py,
+                            '--prot': pt.prot,
+                            width: pt.psize,
+                            height: pt.psize,
+                            animationDelay: pt.pdelay,
                           } as React.CSSProperties
                         }
                       />
                     ))}
 
-                    <div className="vfx-meteor-fall">
-                      <DetailedMeteorSvg />
+                    {RISING_EMBERS.map((em, i) => (
+                      <span
+                        key={i}
+                        className="vfx-rising-ember"
+                        style={
+                          {
+                            left: em.left,
+                            top: em.top,
+                            width: em.size,
+                            height: em.size,
+                            '--dx': em.dx,
+                            animationDelay: em.delay,
+                          } as React.CSSProperties
+                        }
+                      />
+                    ))}
+
+                    <div style={{ position: 'relative', width: '52%', height: '52%' }}>
+                      <DetailedImpactCrackSvg variant="meteor" />
                     </div>
                   </div>
-                </div>,
-                document.body
-              )}
+
+                  {/* Viewport-level Portal so each meteor flies freely from outside the board */}
+                  {portalStyle &&
+                    createPortal(
+                      <div className="vfx-portal-root">
+                        <div className="vfx-portal-target" style={portalStyle}>
+                          <div className="vfx-meteor-ghost vfx-meteor-ghost-3">
+                            <DetailedMeteorSvg isGhost ghostIdx={tIdx * 10 + 3} />
+                          </div>
+                          <div className="vfx-meteor-ghost vfx-meteor-ghost-2">
+                            <DetailedMeteorSvg isGhost ghostIdx={tIdx * 10 + 2} />
+                          </div>
+                          <div className="vfx-meteor-ghost vfx-meteor-ghost-1">
+                            <DetailedMeteorSvg isGhost ghostIdx={tIdx * 10 + 1} />
+                          </div>
+
+                          {FLIGHT_SPARKS.map((sp, i) => (
+                            <span
+                              key={i}
+                              className="vfx-meteor-flight-spark"
+                              style={
+                                {
+                                  '--sx': sp.offsetX,
+                                  '--sy': sp.offsetY,
+                                  width: sp.size,
+                                  height: sp.size,
+                                  animationDelay: sp.delay,
+                                } as React.CSSProperties
+                              }
+                            />
+                          ))}
+
+                          <div className="vfx-meteor-fall">
+                            <DetailedMeteorSvg ghostIdx={tIdx + 100} />
+                          </div>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+                </React.Fragment>
+              );
+            })}
           </>
         );
       })()}
