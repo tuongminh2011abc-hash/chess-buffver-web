@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BUFF_CATALOG } from '../engine/buffs';
-import type { BuffDef, BuffTier, Color, PieceType } from '../engine/types';
+import { ALL_EVENTS } from '../engine/events';
+import type { BuffDef, BuffTier, Color, EventId, PieceType } from '../engine/types';
 import { ChessPieceSvg } from './ChessPieces';
 
 export type SandboxTool = 'play' | 'erase' | { type: PieceType; color: Color };
@@ -15,6 +16,9 @@ interface SandboxPanelProps {
   onResetStandardBoard: () => void;
   onGiveBuff: (color: Color, buff: BuffDef) => void;
   onClearBuffs: (color: Color) => void;
+  onTriggerEvent: (eventId?: EventId) => void;
+  onApplyEventNow: (eventId: EventId) => void;
+  onClearEvents: () => void;
   onExitSandbox: () => void;
 }
 
@@ -47,6 +51,9 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   onResetStandardBoard,
   onGiveBuff,
   onClearBuffs,
+  onTriggerEvent,
+  onApplyEventNow,
+  onClearEvents,
   onExitSandbox,
 }) => {
   const [buffTargetColor, setBuffTargetColor] = useState<Color>(currentTurn);
@@ -176,6 +183,66 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
               </span>
               <span className="sandbox-buff-add">+ Thêm</span>
             </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Event Tester */}
+      <div className="sandbox-section">
+        <div className="sandbox-armory-head">
+          <div className="sandbox-section-label">3. Test Event ({ALL_EVENTS.length})</div>
+          <div className="sandbox-color-switch">
+            <button
+              className="sandbox-color-pill active"
+              onClick={() => onTriggerEvent()}
+              title="Hiện thông báo 3s rồi quay hòm CS2 ngẫu nhiên"
+            >
+              🎰 Quay ngẫu nhiên
+            </button>
+            <button
+              className="sandbox-color-pill danger"
+              onClick={onClearEvents}
+              title="Xóa Event đang chạy, hộp quà & pending event"
+            >
+              🧹
+            </button>
+          </div>
+        </div>
+
+        <div className="sandbox-buff-list" style={{ maxHeight: 220 }}>
+          {ALL_EVENTS.map((ev) => (
+            <div
+              key={ev.id}
+              className="sandbox-buff-item"
+              style={{ cursor: 'default' }}
+              title={ev.description}
+            >
+              <span className="sandbox-buff-icon">{ev.icon}</span>
+              <span className="sandbox-buff-info">
+                <span className="sandbox-buff-name">{ev.name}</span>
+                <span className="sandbox-buff-desc">{ev.shortDesc}</span>
+              </span>
+              <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="sandbox-mini-btn"
+                  style={{ padding: '3px 6px', fontSize: 10.5 }}
+                  onClick={() => onTriggerEvent(ev.id)}
+                  title="Hiện thông báo 3s + quay hòm CS2 trúng Event này"
+                >
+                  🎰
+                </button>
+                <button
+                  type="button"
+                  className="sandbox-mini-btn"
+                  style={{ padding: '3px 7px', fontSize: 10.5, borderColor: '#facc15', color: '#fde047' }}
+                  onClick={() => onApplyEventNow(ev.id)}
+                  title="Áp dụng ngay Event này không cần chờ quay"
+                >
+                  Chạy
+                </button>
+              </span>
+            </div>
           ))}
         </div>
       </div>

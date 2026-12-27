@@ -43,7 +43,8 @@ import {
   recordBotMatchOutcome,
   type BotConfig,
 } from './engine/botAI';
-import type { BuffId, Color, UltimateAnimEvent } from './engine/types';
+import { applyEventEffect, createPendingEvent } from './engine/events';
+import type { BuffId, Color, EventId, UltimateAnimEvent } from './engine/types';
 import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
@@ -77,6 +78,7 @@ import {
   inBounds,
   isSquareAttacked,
   opposite,
+  refreshCheckAndStatus,
   rejectBuffDraft,
   replaceBuffFromDraft,
   rerollBuffDraft,
@@ -1517,6 +1519,12 @@ export function App() {
     setGame((prev) => ({
       ...prev,
       board: Array.from({ length: 8 }, () => Array(8).fill(null)),
+      boardSize: 8,
+      giftBoxes: [],
+      activeEvent: null,
+      pendingEvent: null,
+      lastBoardExpandAt: null,
+      lastMeteorRain: null,
       status: 'playing',
       result: null,
       lastMove: null,
@@ -1533,6 +1541,12 @@ export function App() {
     setGame((prev) => ({
       ...prev,
       board: empty,
+      boardSize: 8,
+      giftBoxes: [],
+      activeEvent: null,
+      pendingEvent: null,
+      lastBoardExpandAt: null,
+      lastMeteorRain: null,
       status: 'playing',
       result: null,
       lastMove: null,
@@ -1572,6 +1586,53 @@ export function App() {
     }));
     setActiveBuffTarget(null);
     triggerToast(`🗑️ Đã xóa hết Buff của ${color === 'w' ? 'Trắng' : 'Đen'}.`);
+  };
+
+  const handleSandboxTriggerEvent = (eventId?: EventId) => {
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+    setGame((prev) => {
+      const pending = eventId
+        ? {
+            id: `sb_evt_${eventId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            moveNumber: prev.fullMoveNumber,
+            winnerId: eventId,
+          }
+        : createPendingEvent(prev.fullMoveNumber, undefined, prev.board.length);
+      return {
+        ...prev,
+        status: 'playing',
+        result: null,
+        pendingEvent: pending,
+      };
+    });
+  };
+
+  const handleSandboxApplyEventNow = (eventId: EventId) => {
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+    let summaryText = '';
+    setGame((prev) => {
+      const applied = applyEventEffect(
+        { ...prev, status: 'playing', result: null, pendingEvent: null },
+        eventId,
+        prev.fullMoveNumber
+      );
+      summaryText = applied.summary;
+      return refreshCheckAndStatus(applied.state);
+    });
+    if (summaryText) triggerToast(summaryText);
+  };
+
+  const handleSandboxClearEvents = () => {
+    setGame((prev) => ({
+      ...prev,
+      activeEvent: null,
+      pendingEvent: null,
+      giftBoxes: [],
+      lastMeteorRain: null,
+    }));
+    triggerToast('🧹 Đã xóa Event đang chạy & hộp quà trên bàn cờ.');
   };
 
   const handleNewGame = (minutes: number | null, customSettings?: GameSettings) => {
@@ -2202,6 +2263,9 @@ export function App() {
           onSandboxResetBoard={() => handleNewGame(selectedMinutes)}
           onSandboxGiveBuff={handleSandboxGiveBuff}
           onSandboxClearBuffs={handleSandboxClearBuffs}
+          onSandboxTriggerEvent={handleSandboxTriggerEvent}
+          onSandboxApplyEventNow={handleSandboxApplyEventNow}
+          onSandboxClearEvents={handleSandboxClearEvents}
           botConfig={botConfig}
           botThinking={botThinking}
           isMatchLocked={isMatchLocked}

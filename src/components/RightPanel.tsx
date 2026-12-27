@@ -23,6 +23,7 @@ import type {
   BuffTier,
   BuffTierConfig,
   CapturePieceKey,
+  EventId,
   Color,
   GameState,
 } from '../engine/types';
@@ -120,6 +121,9 @@ interface RightPanelProps {
   onSandboxResetBoard?: () => void;
   onSandboxGiveBuff?: (color: Color, buff: BuffDef) => void;
   onSandboxClearBuffs?: (color: Color) => void;
+  onSandboxTriggerEvent?: (eventId?: EventId) => void;
+  onSandboxApplyEventNow?: (eventId: EventId) => void;
+  onSandboxClearEvents?: () => void;
   botConfig?: BotConfig;
   botThinking?: boolean;
   botLearnedGames?: number;
@@ -164,6 +168,9 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   onSandboxResetBoard,
   onSandboxGiveBuff,
   onSandboxClearBuffs,
+  onSandboxTriggerEvent,
+  onSandboxApplyEventNow,
+  onSandboxClearEvents,
   botConfig,
   botThinking = false,
   botLearnedGames = 0,
@@ -399,7 +406,10 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             onSandboxKingsOnly &&
             onSandboxResetBoard &&
             onSandboxGiveBuff &&
-            onSandboxClearBuffs && (
+            onSandboxClearBuffs &&
+            onSandboxTriggerEvent &&
+            onSandboxApplyEventNow &&
+            onSandboxClearEvents && (
               <SandboxPanel
                 tool={sandboxTool}
                 onSelectTool={onSelectSandboxTool}
@@ -410,6 +420,9 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 onResetStandardBoard={onSandboxResetBoard}
                 onGiveBuff={onSandboxGiveBuff}
                 onClearBuffs={onSandboxClearBuffs}
+                onTriggerEvent={onSandboxTriggerEvent}
+                onApplyEventNow={onSandboxApplyEventNow}
+                onClearEvents={onSandboxClearEvents}
                 onExitSandbox={onToggleSandboxMode}
               />
             )}
