@@ -154,7 +154,15 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
     icon: '🧬',
     shortDesc: 'Mỗi bên nhận 1 Buff Đặc biệt: Dung Hợp',
     description:
-      'Cả Trắng và Đen đều nhận 1 Buff Đặc biệt (độc quyền Event) Dung Hợp: hợp thể 2 quân đồng minh (trừ Vua; Hậu chỉ ghép với Mã).',
+      'Cả Trắng và Đen đều nhận 1 Buff Đặc biệt (độc quyền Event) Dung Hợp: hợp thể 2 quân đồng minh khác loại (trừ Vua; Hậu chỉ ghép với Mã và cần hi sinh thêm 2 Tốt hoặc 1 quân nhẹ/nặng).',
+  },
+  cannon_siege: {
+    id: 'cannon_siege',
+    name: 'Pháo Đài 2×2',
+    icon: '💣',
+    shortDesc: 'Mỗi bên nhận 1 khẩu Pháo 3D (5 đạn, bắn mỗi 5 nước)',
+    description:
+      'Xuất hiện bàn cờ nhỏ 2×2 bên trái với khẩu Pháo 3D cho cả hai đội (5 viên đạn). Cứ mỗi 5 nước của mỗi bên được bắn 1 phát chủ động (tốn lượt): tiêu diệt ngay 1 quân trên bàn (trừ Vua, Hậu, Xe) hoặc bắn vào ô trống để tạo hố cấm tương tự Thiên Phạt tồn tại 3 nước mỗi bên (6 nửa nước). Đến lượt 5 không bắn sẽ mất lượt bắn đó (không mất đạn), chờ 5 nước sau. Bắn hết 5 đạn pháo tự vỡ!',
   },
 };
 
@@ -609,7 +617,20 @@ export function applyEventEffect(
       summary = `${def.icon} ${def.name}: Cả hai bên nhận 1 Buff Đặc biệt — Dung Hợp!`;
       break;
     }
+
+    case 'cannon_siege': {
+      summary = `${def.icon} ${def.name}: Hai khẩu Pháo 3D đã xuất kích bên trái bàn cờ (5 đạn, mỗi 5 nước bắn 1 lần)!`;
+      break;
+    }
   }
+
+  const nextCannonState =
+    eventId === 'cannon_siege'
+      ? {
+          w: { ammoLeft: 5, broken: false, cooldownMoves: 0, readyThisTurn: false },
+          b: { ammoLeft: 5, broken: false, cooldownMoves: 0, readyThisTurn: false },
+        }
+      : state.cannonState;
 
   return {
     state: {
@@ -617,6 +638,7 @@ export function applyEventEffect(
       board,
       boardSize: size,
       buffs,
+      cannonState: nextCannonState,
       pawnSprintActive,
       rerollsLeft,
       castling,

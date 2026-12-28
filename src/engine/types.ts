@@ -42,7 +42,15 @@ export type EventId =
   | 'mutual_double_turn'
   | 'chaos_swap_pair'
   | 'expand_board_9x9'
-  | 'mutual_fusion_gift';
+  | 'mutual_fusion_gift'
+  | 'cannon_siege';
+
+export interface CannonTeamState {
+  ammoLeft: number;
+  broken: boolean;
+  cooldownMoves: number;
+  readyThisTurn: boolean;
+}
 
 export interface EventDef {
   id: EventId;
@@ -191,7 +199,8 @@ export interface UltimateAnimEvent {
     | 'queen_frenzy'
     | 'void_banish'
     | 'celestial_judgment'
-    | 'piece_fusion';
+    | 'piece_fusion'
+    | 'cannon_strike';
   color: Color;
   instantPromote?: {
     pawnPos: Pos;
@@ -225,6 +234,12 @@ export interface UltimateAnimEvent {
     resultType: PieceType;
     resultTypes: PieceType[];
     resultBishopColors?: ('light' | 'dark')[];
+    isRoyalFusion?: boolean;
+    sacrifices?: Pos[];
+  };
+  cannonStrike?: {
+    targetPos: Pos;
+    destroyed: boolean;
   };
 }
 
@@ -275,7 +290,8 @@ export interface GameState {
   extraTurnNoCapture: boolean;
   instantPromoteUses?: { w: number; b: number };
   banishedPieces?: { piece: Piece; owner: Color; turnsLeft: number }[];
-  sanctifiedSquares?: { r: number; c: number; owner: Color }[];
+  sanctifiedSquares?: { r: number; c: number; owner: Color; pliesLeft?: number }[];
+  cannonState?: { w: CannonTeamState; b: CannonTeamState };
   lastUltimateAnim?: UltimateAnimEvent | null;
   capturedBy: {
     w: PieceType[];

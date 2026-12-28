@@ -196,8 +196,13 @@ export function getPieceTypes(piece: Piece): PieceType[] {
  * - Same color only, neither piece may be King.
  * - Cannot fuse 2 identical pieces or pieces that already share any movement type.
  * - Queen may ONLY fuse with a Knight (and a Knight-only piece).
+ * - Optional `maxTypes` (e.g. 2 in test/sandbox mode) prevents fusing 3+ pieces together.
  */
-export function canFusePieces(p1: Piece | null | undefined, p2: Piece | null | undefined): boolean {
+export function canFusePieces(
+  p1: Piece | null | undefined,
+  p2: Piece | null | undefined,
+  options?: { maxTypes?: number }
+): boolean {
   if (!p1 || !p2) return false;
   if (p1.color !== p2.color) return false;
   const t1 = getPieceTypes(p1);
@@ -205,6 +210,7 @@ export function canFusePieces(p1: Piece | null | undefined, p2: Piece | null | u
   if (t1.includes('k') || t2.includes('k')) return false;
   // Cannot fuse 2 identical or overlapping piece types (e.g. p+p, n+n, b+b, r+r, (r+n)+r)
   if (t1.some((t) => t2.includes(t))) return false;
+  if (options?.maxTypes && t1.length + t2.length > options.maxTypes) return false;
   const p1HasQ = t1.includes('q');
   const p2HasQ = t2.includes('q');
   if (p1HasQ) {
@@ -214,6 +220,129 @@ export function canFusePieces(p1: Piece | null | undefined, p2: Piece | null | u
     return t1.length === 1 && t1[0] === 'n';
   }
   return true;
+}
+
+export function isQueenKnightFusion(
+  p1: Piece | null | undefined,
+  p2: Piece | null | undefined
+): boolean {
+  if (!p1 || !p2) return false;
+  const t1 = getPieceTypes(p1);
+  const t2 = getPieceTypes(p2);
+  const pair = new Set<PieceType>([...t1, ...t2]);
+  return pair.size === 2 && pair.has('q') && pair.has('n');
+}
+
+export function canFusedBishopPawnPromote(piece: Piece, to: Pos): boolean {
+  if (!piece.fusionTypes || piece.fusionTypes.length !== 2) return false;
+  if (!piece.fusionTypes.includes('b') || !piece.fusionTypes.includes('p')) return false;
+  if (!piece.fusionBishopColors || piece.fusionBishopColors.length === 0) return false;
+  return !piece.fusionBishopColors.includes(getFusionSquareColor(to.r, to.c));
+}
+
+export function isValidQNFusionSacrifices(
+  board: Board,
+  color: Color,
+  basePos: Pos,
+  materialPos: Pos,
+  sacrifices: Pos[]
+): boolean {
+  if (sacrifices.length === 0) return false;
+  const seen = new Set<string>();
+  const pieces: Piece[] = [];
+  for (const sp of sacrifices) {
+    if (
+      (sp.r === basePos.r && sp.c === basePos.c) ||
+      (sp.r === materialPos.r && sp.c === materialPos.c)
+    ) {
+      return false;
+    }
+    const key = `${sp.r},${sp.c}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const p = board[sp.r]?.[sp.c];
+    if (!p || p.color !== color || p.type === 'k') return false;
+    pieces.push(p);
+  }
+  if (pieces.length === 1) {
+    return ['n', 'b', 'r', 'q'].includes(pieces[0].type);
+  }
+  if (pieces.length === 2) {
+    return pieces[0].type === 'p' && pieces[1].type === 'p';
+  }
+  return false;
+}
+
+export function canTargetWithCannon(board: Board, pos: Pos): boolean {
+  const size = getBoardSize(board);
+  if (!inBounds(pos.r, pos.c, size)) return false;
+  const p = board[pos.r]?.[pos.c];
+  if (!p) return true;
+  if (
+    p.type === 'k' ||
+    p.type === 'q' ||
+    p.type === 'r' ||
+    p.fusionTypes?.includes('k') ||
+    p.fusionTypes?.includes('q') ||
+    p.fusionTypes?.includes('r')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function tickCannonAfterTurn(
+  cannonState: GameState['cannonState'],
+  moverColor: Color,
+  usedCannon: boolean
+): GameState['cannonState'] {
+  if (!cannonState) return undefined;
+  const cur = cannonState[moverColor];
+  if (cur.broken) return cannonState;
+  if (usedCannon) {
+    const nextAmmo = Math.max(0, cur.ammoLeft - 1);
+    return {
+      ...cannonState,
+      [moverColor]: {
+        ammoLeft: nextAmmo,
+        broken: nextAmmo <= 0,
+        cooldownMoves: 0,
+        readyThisTurn: false,
+      },
+    };
+  }
+  if (cur.readyThisTurn) {
+    // Player skipped their ready shot on turn 5 -> forfeit window without losing ammo
+    return {
+      ...cannonState,
+      [moverColor]: {
+        ...cur,
+        cooldownMoves: 0,
+        readyThisTurn: false,
+      },
+    };
+  }
+  const nextCd = cur.cooldownMoves + 1;
+  return {
+    ...cannonState,
+    [moverColor]: {
+      ...cur,
+      cooldownMoves: nextCd,
+      readyThisTurn: nextCd >= 4,
+    },
+  };
+}
+
+function tickSanctifiedSquares(
+  squares: GameState['sanctifiedSquares']
+): GameState['sanctifiedSquares'] {
+  if (!squares || squares.length === 0) return squares;
+  const kept = squares
+    .map((sq) =>
+      sq.pliesLeft !== undefined ? { ...sq, pliesLeft: sq.pliesLeft - 1 } : sq
+    )
+    .filter((sq) => sq.pliesLeft === undefined || sq.pliesLeft > 0);
+  return kept.length > 0 ? kept : undefined;
 }
 
 export function findKing(board: Board, color: Color): Pos | null {
@@ -598,9 +727,11 @@ function applyMoveOnBoard(board: Board, move: Move): Board {
   const next = cloneBoard(board);
   const moving = { ...move.piece };
 
-  // Handle promotion if specified
+  // Handle promotion if specified (clears any fused traits)
   if (move.promotion) {
     moving.type = move.promotion;
+    delete moving.fusionTypes;
+    delete moving.fusionBishopColors;
   }
 
   next[move.from.r][move.from.c] = null;
@@ -916,13 +1047,17 @@ export function executeMove(
   promotionType?: PieceType
 ): GameState {
   const size = getBoardSize(state.board);
-  // Check if pawn promotion is needed (fused pieces CANNOT promote!)
+  // Check if pawn promotion is needed (fused pieces cannot promote, EXCEPT Bishop+Pawn landing on opposite color!)
   const hasEarlyPromote = hasBuff(state.buffs[move.piece.color], 'pawn_promote_early');
+  const onBackRank =
+    (move.piece.color === 'w' && move.to.r === 0) ||
+    (move.piece.color === 'b' && move.to.r === size - 1);
   const isPawnPromo =
-    !isFusedPiece(move.piece) &&
-    move.piece.type === 'p' &&
-    ((move.piece.color === 'w' && (move.to.r === 0 || (hasEarlyPromote && move.to.r === 1))) ||
-      (move.piece.color === 'b' && (move.to.r === size - 1 || (hasEarlyPromote && move.to.r === size - 2))));
+    (!isFusedPiece(move.piece) &&
+      move.piece.type === 'p' &&
+      ((move.piece.color === 'w' && (move.to.r === 0 || (hasEarlyPromote && move.to.r === 1))) ||
+        (move.piece.color === 'b' && (move.to.r === size - 1 || (hasEarlyPromote && move.to.r === size - 2))))) ||
+    (onBackRank && canFusedBishopPawnPromote(move.piece, move.to));
 
   if (isPawnPromo && !promotionType) {
     return {
@@ -1348,7 +1483,8 @@ export function executeMove(
     extraTurnPending: false,
     extraTurnNoCapture: nextExtraTurnNoCapture,
     banishedPieces: nextBanished,
-    sanctifiedSquares: nextSanctifiedSquares,
+    sanctifiedSquares: tickSanctifiedSquares(nextSanctifiedSquares),
+    cannonState: tickCannonAfterTurn(state.cannonState, attacker, false),
     giftBoxes: nextGiftBoxes,
     boardSize: size,
     activeEvent: nextActiveEvent,
@@ -1593,6 +1729,8 @@ function finalizeActiveTurnBuff(
     extraTurnPending: costsTurn ? false : state.extraTurnPending,
     extraTurnNoCapture: costsTurn && state.extraTurnPending ? true : false,
     pawnForwardCaptureActive: costsTurn ? false : state.pawnForwardCaptureActive,
+    sanctifiedSquares: costsTurn ? tickSanctifiedSquares(state.sanctifiedSquares) : state.sanctifiedSquares,
+    cannonState: costsTurn ? tickCannonAfterTurn(state.cannonState, attacker, false) : state.cannonState,
     fullMoveNumber:
       costsTurn && attacker === 'b' && !state.extraTurnPending
         ? state.fullMoveNumber + 1
@@ -2291,13 +2429,20 @@ export function executePieceFusion(
   state: GameState,
   instanceId: string,
   basePos: Pos,
-  materialPos: Pos
+  materialPos: Pos,
+  sacrifices: Pos[] = [],
+  options?: { maxTypes?: number }
 ): GameState {
   const size = getBoardSize(state.board);
   if (basePos.r === materialPos.r && basePos.c === materialPos.c) return state;
   const p1 = state.board[basePos.r]?.[basePos.c];
   const p2 = state.board[materialPos.r]?.[materialPos.c];
-  if (!p1 || !p2 || p1.color !== state.turn || !canFusePieces(p1, p2)) return state;
+  if (!p1 || !p2 || p1.color !== state.turn || !canFusePieces(p1, p2, options)) return state;
+
+  const isRoyalFusion = isQueenKnightFusion(p1, p2);
+  if (isRoyalFusion && !isValidQNFusionSacrifices(state.board, state.turn, basePos, materialPos, sacrifices)) {
+    return state;
+  }
 
   const nextBoard = cloneBoard(state.board);
   const valueOrder: PieceType[] = ['q', 'r', 'b', 'n', 'p'];
@@ -2332,9 +2477,16 @@ export function executePieceFusion(
   };
   nextBoard[materialPos.r][materialPos.c] = null;
 
-  // Disable castling rights if a rook on a corner was fused
+  // Remove sacrifice pieces for Queen + Knight fusion
+  if (isRoyalFusion) {
+    for (const sp of sacrifices) {
+      nextBoard[sp.r][sp.c] = null;
+    }
+  }
+
+  // Disable castling rights if a rook on a corner was fused or sacrificed
   const castling = { ...state.castling };
-  for (const pos of [basePos, materialPos]) {
+  for (const pos of [basePos, materialPos, ...(isRoyalFusion ? sacrifices : [])]) {
     if (pos.r === size - 1 && pos.c === 7) castling.wK = false;
     if (pos.r === size - 1 && pos.c === 0) castling.wQ = false;
     if (pos.r === 0 && pos.c === 7) castling.bK = false;
@@ -2347,7 +2499,9 @@ export function executePieceFusion(
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[Dung hợp ${posToAlgebraic(basePos, size)}+${posToAlgebraic(materialPos, size)}]`,
+    isRoyalFusion
+      ? `[Dung hợp Hoàng Gia ${posToAlgebraic(basePos, size)}+${posToAlgebraic(materialPos, size)}]`
+      : `[Dung hợp ${posToAlgebraic(basePos, size)}+${posToAlgebraic(materialPos, size)}]`,
     BUFF_CATALOG.piece_fusion.name,
     true,
     null,
@@ -2368,6 +2522,70 @@ export function executePieceFusion(
         resultType: primaryType,
         resultTypes: mergedTypes,
         ...(resultBishopColors ? { resultBishopColors } : {}),
+        ...(isRoyalFusion ? { isRoyalFusion: true, sacrifices } : {}),
+      },
+    },
+  };
+}
+
+export function executeCannonStrike(
+  state: GameState,
+  target: Pos
+): GameState {
+  const color = state.turn;
+  const teamCannon = state.cannonState?.[color];
+  if (!teamCannon || teamCannon.broken || !teamCannon.readyThisTurn) return state;
+  if (!canTargetWithCannon(state.board, target)) return state;
+
+  const size = getBoardSize(state.board);
+  const nextBoard = cloneBoard(state.board);
+  const victim = nextBoard[target.r]?.[target.c] ?? null;
+  const nextCapturedBy = {
+    w: [...state.capturedBy.w],
+    b: [...state.capturedBy.b],
+  };
+
+  let nextSanctified = state.sanctifiedSquares ? [...state.sanctifiedSquares] : [];
+  if (victim) {
+    nextBoard[target.r][target.c] = null;
+    nextCapturedBy[color].push(victim.type);
+  } else {
+    // Crater lasts 3 moves per side (6 plies), same blocking effect as Thiên Phạt
+    nextSanctified = nextSanctified.filter((sq) => !(sq.r === target.r && sq.c === target.c));
+    nextSanctified.push({ r: target.r, c: target.c, owner: color, pliesLeft: 6 });
+  }
+
+  const nextStateForFinalize: GameState = {
+    ...state,
+    sanctifiedSquares: nextSanctified.length > 0 ? nextSanctified : undefined,
+  };
+
+  const res = finalizeActiveTurnBuff(
+    nextStateForFinalize,
+    nextBoard,
+    state.buffs,
+    nextCapturedBy,
+    victim
+      ? `[Pháo bắn ${posToAlgebraic(target, size)}!]`
+      : `[Pháo tạo hố ${posToAlgebraic(target, size)}]`,
+    'Pháo Đài 2×2',
+    true,
+    victim,
+    { from: target, to: target }
+  );
+
+  // Override cannonState to decrement ammo & reset cooldown properly (instead of skip penalty)
+  const nextCannonState = tickCannonAfterTurn(state.cannonState, color, true);
+  return {
+    ...res,
+    cannonState: nextCannonState,
+    lastUltimateAnim: {
+      id: `${Date.now()}_cannon_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'cannon_strike',
+      color,
+      cannonStrike: {
+        targetPos: target,
+        destroyed: !!victim,
       },
     },
   };

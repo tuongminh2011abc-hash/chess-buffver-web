@@ -15,6 +15,7 @@ import {
   type OnlineSession,
 } from './firebase/onlineRoom';
 import { PlayerBar, computeMaterialDiff } from './components/PlayerBar';
+import { CannonSidePanel } from './components/CannonSidePanel';
 import { RightPanel, type ActiveBuffTargetState } from './components/RightPanel';
 import { Sidebar } from './components/Sidebar';
 import { AnalysisView } from './components/AnalysisView';
@@ -51,7 +52,9 @@ import {
   applyEventWithEngine,
   applyPendingEvent,
   canFusePieces,
+  canTargetWithCannon,
   createInitialState,
+  executeCannonStrike,
   executeFreezeEnemy,
   executeInstantPromote,
   executeKnightDoubleJump,
@@ -77,6 +80,7 @@ import {
   getRookSnipeTargets,
   getStalemateEscapingSkills,
   inBounds,
+  isQueenKnightFusion,
   isSquareAttacked,
   opposite,
   rejectBuffDraft,
@@ -100,7 +104,8 @@ export function App() {
   const [activeNav, setActiveNav] = useState('play');
   const [sandboxMode, setSandboxMode] = useState(false);
   const [sandboxTool, setSandboxTool] = useState<SandboxTool>('play');
-  const [activeTab, setActiveTab] = useState<'play' | 'edit' | 'rules'>('play');
+  const [activeTab, setActiveTab] = useState<'play' | 'setup' | 'edit' | 'rules'>('play');
+  const [cannonTargeting, setCannonTargeting] = useState(false);
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [soundEnabled, setSoundEnabled] = useState(() => loadAppSettings().soundEnabled);
@@ -244,10 +249,20 @@ export function App() {
       duration = 1550;
       sound.meteorImpact();
     } else if (anim.type === 'piece_fusion') {
-      duration = 2100;
-      sound.magicCircle();
-      setTimeout(() => sound.sacrificeShatter(), 760);
-      setTimeout(() => sound.queenTransform(), 1080);
+      duration = anim.pieceFusion?.isRoyalFusion ? 2350 : 2100;
+      if (anim.pieceFusion?.isRoyalFusion) {
+        sound.instantPromoteStart();
+        setTimeout(() => sound.sacrificeShatter(), 820);
+        setTimeout(() => sound.queenTransform(), 1180);
+      } else {
+        sound.magicCircle();
+        setTimeout(() => sound.sacrificeShatter(), 760);
+        setTimeout(() => sound.queenTransform(), 1080);
+      }
+    } else if (anim.type === 'cannon_strike') {
+      duration = 1650;
+      sound.meteorIncoming();
+      setTimeout(() => sound.meteorImpact(), 680);
     }
 
     const t = setTimeout(() => setActiveUltimateAnim(null), duration);
@@ -472,6 +487,7 @@ export function App() {
     setGame(next);
     setSelectedSquare(null);
     setActiveBuffTarget(null);
+    setCannonTargeting(false);
     setViewIndex(null);
     syncOnlineIfNeeded(next);
 
@@ -738,8 +754,20 @@ export function App() {
     game,
   ]);
 
-  // Compute valid target squares when an active buff is in targeting mode
+  // Compute valid target squares when an active buff (or Cannon Siege) is in targeting mode
   const buffTargetSquares = useMemo<Pos[]>(() => {
+    if (cannonTargeting) {
+      const size = game.board.length;
+      const targets: Pos[] = [];
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (canTargetWithCannon(game.board, { r, c })) {
+            targets.push({ r, c });
+          }
+        }
+      }
+      return targets;
+    }
     if (!activeBuffTarget) return [];
     const { def, step, firstPos, selectedPositions = [] } = activeBuffTarget;
     const size = game.board.length;
@@ -1037,6 +1065,7 @@ export function App() {
         }
       }
     } else if (def.id === 'piece_fusion') {
+      const maxFusionTypes = sandboxMode ? 2 : undefined;
       if (step === 1) {
         const allies: Pos[] = [];
         for (let r = 0; r < size; r++) {
@@ -1051,7 +1080,7 @@ export function App() {
           const hasPartner = allies.some((b) => {
             if (posEq(a, b)) return false;
             const p2 = game.board[b.r][b.c];
-            return p2 && canFusePieces(p1, p2);
+            return p2 && canFusePieces(p1, p2, { maxTypes: maxFusionTypes });
           });
           if (hasPartner) out.push(a);
         }
@@ -1062,9 +1091,41 @@ export function App() {
             for (let c = 0; c < size; c++) {
               if (posEq(firstPos, { r, c })) continue;
               const p2 = game.board[r][c];
-              if (p2 && p2.color === color && canFusePieces(p1, p2)) {
+              if (p2 && p2.color === color && canFusePieces(p1, p2, { maxTypes: maxFusionTypes })) {
                 out.push({ r, c });
               }
+            }
+          }
+        }
+      } else if (step === 3 && selectedPositions.length >= 2) {
+        // Queen + Knight sacrifice step 1: pick 1 minor/major piece OR 1st of 2 pawns
+        const [bp, mp] = selectedPositions;
+        let pawnCount = 0;
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            if (posEq({ r, c }, bp) || posEq({ r, c }, mp)) continue;
+            const p = game.board[r][c];
+            if (p && p.color === color && p.type === 'p') pawnCount += 1;
+          }
+        }
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            if (posEq({ r, c }, bp) || posEq({ r, c }, mp)) continue;
+            const p = game.board[r][c];
+            if (!p || p.color !== color || p.type === 'k') continue;
+            if (['n', 'b', 'r', 'q'].includes(p.type) || (p.type === 'p' && pawnCount >= 2)) {
+              out.push({ r, c });
+            }
+          }
+        }
+      } else if (step === 4 && selectedPositions.length >= 3) {
+        // Queen + Knight sacrifice step 2: pick 2nd pawn
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            if (selectedPositions.some((sp) => posEq(sp, { r, c }))) continue;
+            const p = game.board[r][c];
+            if (p && p.color === color && p.type === 'p') {
+              out.push({ r, c });
             }
           }
         }
@@ -1072,7 +1133,7 @@ export function App() {
     }
 
     return out;
-  }, [activeBuffTarget, game]);
+  }, [activeBuffTarget, cannonTargeting, game, sandboxMode]);
 
   const handleSquareClick = (pos: Pos) => {
     if (viewIndex !== null || activeUltimateAnim) return;
@@ -1178,6 +1239,17 @@ export function App() {
     }
     if (botConfig.enabled && !sandboxMode && game.turn === botConfig.color) {
       triggerToast('🤖 Đang tới lượt Bot!');
+      return;
+    }
+
+    // 0. Handle Cannon Siege 2x2 Targeting Mode
+    if (cannonTargeting) {
+      if (canTargetWithCannon(game.board, pos)) {
+        applyGameTransition(executeCannonStrike(game, pos), !!game.board[pos.r][pos.c]);
+      } else {
+        setCannonTargeting(false);
+        triggerToast('⚠️ Không thể bắn Vua, Hậu hoặc Xe!');
+      }
       return;
     }
 
@@ -1344,11 +1416,55 @@ export function App() {
           applyGameTransition(executeSwapAllies(game, instanceId, firstPos, pos));
         }
       } else if (def.id === 'piece_fusion') {
+        const maxFusionTypes = sandboxMode ? 2 : undefined;
         if (step === 1) {
-          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos });
+          setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos, selectedPositions: [pos] });
         } else if (step === 2 && firstPos) {
-          applyGameTransition(executePieceFusion(game, instanceId, firstPos, pos));
-          triggerToast('🧬 Đã dung hợp 2 quân cờ thành công!');
+          const p1 = game.board[firstPos.r]?.[firstPos.c];
+          const p2 = game.board[pos.r]?.[pos.c];
+          if (p1 && p2 && isQueenKnightFusion(p1, p2)) {
+            sound.magicCircle();
+            setActiveBuffTarget({
+              instanceId,
+              def,
+              step: 3,
+              firstPos,
+              selectedPositions: [firstPos, pos],
+            });
+            triggerToast('👑 Hậu + Mã: chọn hi sinh 2 Tốt hoặc 1 quân nhẹ/nặng!');
+          } else {
+            applyGameTransition(
+              executePieceFusion(game, instanceId, firstPos, pos, [], { maxTypes: maxFusionTypes })
+            );
+            triggerToast('🧬 Đã dung hợp 2 quân cờ thành công!');
+          }
+        } else if (step === 3 && selectedPositions.length >= 2) {
+          const [bp, mp] = selectedPositions;
+          const sacPiece = game.board[pos.r]?.[pos.c];
+          if (!sacPiece) return;
+          if (sacPiece.type === 'p') {
+            sound.sacrificeMark();
+            setActiveBuffTarget({
+              instanceId,
+              def,
+              step: 4,
+              firstPos: bp,
+              selectedPositions: [bp, mp, pos],
+            });
+          } else {
+            sound.sacrificeMark();
+            applyGameTransition(
+              executePieceFusion(game, instanceId, bp, mp, [pos], { maxTypes: maxFusionTypes })
+            );
+            triggerToast('👑⚡ Dung hợp Hoàng Gia (Hậu + Mã) thành công!');
+          }
+        } else if (step === 4 && selectedPositions.length >= 3) {
+          const [bp, mp, sac1] = selectedPositions;
+          sound.sacrificeMark();
+          applyGameTransition(
+            executePieceFusion(game, instanceId, bp, mp, [sac1, pos], { maxTypes: maxFusionTypes })
+          );
+          triggerToast('👑⚡ Dung hợp Hoàng Gia (Hậu + Mã) thành công!');
         }
       }
       return;
@@ -2060,6 +2176,26 @@ export function App() {
               </div>
             );
           })()}
+          {game.cannonState && (
+            <CannonSidePanel
+              cannonState={game.cannonState}
+              topColor={topColor}
+              bottomColor={bottomColor}
+              currentTurn={game.turn}
+              isTargetingCannon={cannonTargeting}
+              canClickCannon={(color) => {
+                if (game.status !== 'playing' || game.turn !== color || viewIndex !== null) return false;
+                if (onlineSession && onlineSession.myColor !== color) return false;
+                if (botConfig.enabled && !sandboxMode && botConfig.color === color) return false;
+                return true;
+              }}
+              onActivateCannon={() => {
+                setSelectedSquare(null);
+                setActiveBuffTarget(null);
+                setCannonTargeting((v) => !v);
+              }}
+            />
+          )}
           <div className="board-column" style={{ position: 'relative' }}>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
               <button

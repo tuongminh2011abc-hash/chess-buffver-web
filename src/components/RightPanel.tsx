@@ -93,8 +93,8 @@ export interface ActiveBuffTargetState {
 
 interface RightPanelProps {
   game: GameState;
-  activeTab: 'play' | 'edit' | 'rules';
-  onChangeTab: (tab: 'play' | 'edit' | 'rules') => void;
+  activeTab: 'play' | 'setup' | 'edit' | 'rules';
+  onChangeTab: (tab: 'play' | 'setup' | 'edit' | 'rules') => void;
   viewIndex: number | null;
   onSelectPly: (idx: number | null) => void;
   onFlipBoard: () => void;
@@ -388,6 +388,12 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
         >
           ♟️ Ván đấu
         </button>
+        <button
+          className={`panel-tab ${activeTab === 'setup' ? 'active' : ''}`}
+          onClick={() => onChangeTab('setup')}
+        >
+          ⚙️ Thiết lập
+        </button>
         {sandboxMode && (
           <button
             className={`panel-tab ${activeTab === 'edit' ? 'active' : ''}`}
@@ -499,9 +505,13 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                   : activeBuffTarget.def.id === 'swap_allies' && activeBuffTarget.step === 2
                   ? 'Chọn quân đồng minh thứ 2 để đổi chỗ'
                   : activeBuffTarget.def.id === 'piece_fusion' && activeBuffTarget.step === 1
-                  ? 'Bước 1/2: Chọn quân đồng minh gốc (trừ Vua)'
+                  ? 'Bước 1: Chọn quân đồng minh gốc (trừ Vua)'
                   : activeBuffTarget.def.id === 'piece_fusion' && activeBuffTarget.step === 2
-                  ? 'Bước 2/2: Chọn quân đồng minh để hợp thể (Hậu chỉ ghép Mã)'
+                  ? 'Bước 2: Chọn quân khác loại để hợp thể (Hậu chỉ ghép Mã)'
+                  : activeBuffTarget.def.id === 'piece_fusion' && activeBuffTarget.step === 3
+                  ? 'Bước 3 (Hậu+Mã): Hi sinh 1 quân nhẹ/nặng HOẶC chọn Tốt thứ 1/2'
+                  : activeBuffTarget.def.id === 'piece_fusion' && activeBuffTarget.step === 4
+                  ? 'Bước 4 (Hậu+Mã): Chọn quân Tốt thứ 2 để hi sinh'
                   : activeBuffTarget.def.id === 'pawn_sidestep' && activeBuffTarget.step === 1
                   ? 'Chọn 1 quân Tốt của bạn'
                   : activeBuffTarget.def.id === 'pawn_sidestep' && activeBuffTarget.step === 2
@@ -788,28 +798,8 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             </button>
           </div>
 
-          {/* BOTTOM ACTIONS */}
-          <div className="panel-actions">
-            {!onlineSession && (
-              <div className="time-select-row">
-                {[
-                  { label: '3 phút', val: 3 },
-                  { label: '10 phút', val: 10 },
-                  { label: '30 phút', val: 30 },
-                  { label: 'Không giới hạn', val: null },
-                ].map((t) => (
-                  <button
-                    key={t.label}
-                    className={`time-pill ${selectedMinutes === t.val ? 'active' : ''}`}
-                    onClick={() => onNewGame(t.val)}
-                    disabled={isMatchLocked}
-                    style={isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            )}
+          {/* COMPACT IN-MATCH ACTIONS (keeps move list clearly visible!) */}
+          <div className="panel-actions in-match-compact">
             <div className="action-row">
               {onlineSession?.status === 'ready' && onlineSession.isHost && (
                 <button
@@ -849,13 +839,72 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                     </button>
                   </>
                 )}
+              {!isMatchLocked && !onlineSession && (
+                <>
+                  <button
+                    className="chess-btn-secondary"
+                    style={{ flex: 1 }}
+                    onClick={() => onChangeTab('setup')}
+                  >
+                    ⚙️ Thiết lập ván
+                  </button>
+                  {!sandboxMode && (
+                    <button
+                      className="chess-btn-primary"
+                      style={{ flex: 1 }}
+                      onClick={() => onStartMatch?.()}
+                    >
+                      ▶️ {matchStarted && game.status === 'finished' ? 'Chơi lại' : 'Bắt đầu'}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
-            <div className="action-row">
+          </div>
+        </>
+      ) : activeTab === 'setup' ? (
+        <div className="setup-tab-scroll">
+          <h3 style={{ marginTop: 0, marginBottom: 6, color: '#fff', fontSize: 15 }}>
+            ⚙️ Thiết lập trận đấu & Chế độ
+          </h3>
+          <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 0, marginBottom: 12 }}>
+            Chọn thời gian, chế độ chơi, Bot AI hoặc chơi Online. Khi vào trận, bảng Ván đấu sẽ gọn gàng hơn để hiển thị đầy đủ lịch sử nước đi.
+          </p>
+
+          <div className="panel-actions setup-panel-card">
+            {!onlineSession && (
+              <>
+                <div className="setup-section-label">⏱️ Thời gian</div>
+                <div className="time-select-row">
+                  {[
+                    { label: '3 phút', val: 3 },
+                    { label: '10 phút', val: 10 },
+                    { label: '30 phút', val: 30 },
+                    { label: 'Không giới hạn', val: null },
+                  ].map((t) => (
+                    <button
+                      key={t.label}
+                      className={`time-pill ${selectedMinutes === t.val ? 'active' : ''}`}
+                      onClick={() => onNewGame(t.val)}
+                      disabled={isMatchLocked}
+                      style={isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div className="setup-section-label" style={{ marginTop: 10 }}>
+              🎮 Chế độ chơi
+            </div>
+            <div className="setup-mode-grid">
               {!onlineSession && (
                 <button
                   className="chess-btn-secondary"
                   onClick={onOpenSettings}
-                  style={{ flex: 1, ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                  style={isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
                   disabled={isMatchLocked}
                 >
                   {game.settings.mode === 'standard' ? '⚖️ Chế độ / Cài đặt' : '⚙️ Cài đặt Buff'}
@@ -864,7 +913,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
               <button
                 className="chess-btn-secondary"
                 onClick={onOpenOnline}
-                style={{ flex: 1, ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                style={isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
                 disabled={isMatchLocked}
               >
                 🌐 Chơi Online
@@ -873,7 +922,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 <button
                   className={`chess-btn-secondary${sandboxMode ? ' active' : ''}`}
                   onClick={onToggleSandboxMode}
-                  style={{ flex: 1, ...(isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
+                  style={isMatchLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
                   disabled={isMatchLocked}
                 >
                   {sandboxMode ? '🧪 Đang Test' : '🧪 Chế độ Test'}
@@ -885,7 +934,6 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                   onClick={onToggleBot}
                   disabled={isMatchLocked}
                   style={{
-                    flex: 1,
                     ...(botConfig?.enabled
                       ? { background: '#2d4a22', borderColor: '#81b64c', color: '#fff' }
                       : {}),
@@ -895,12 +943,27 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                   {botConfig?.enabled ? '🤖 Đang đấu Bot' : '🤖 Đấu Bot'}
                 </button>
               )}
+            </div>
+
+            <div className="action-row" style={{ marginTop: 10 }}>
+              {onlineSession?.status === 'ready' && onlineSession.isHost && (
+                <button
+                  className="chess-btn-primary"
+                  style={{ flex: 2 }}
+                  onClick={onStartOnlineMatch}
+                >
+                  ▶️ Bắt đầu trận đấu
+                </button>
+              )}
               {!onlineSession && !sandboxMode && (
                 !isMatchLocked ? (
                   <button
                     className="chess-btn-primary"
                     style={{ flex: 1 }}
-                    onClick={() => onStartMatch?.()}
+                    onClick={() => {
+                      onStartMatch?.();
+                      onChangeTab('play');
+                    }}
                   >
                     ▶️ {matchStarted && game.status === 'finished' ? 'Chơi lại' : 'Bắt đầu'}
                   </button>
@@ -924,29 +987,31 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 </button>
               )}
             </div>
+
             {isMatchLocked && (
               <div
                 style={{
-                  marginTop: 6,
+                  marginTop: 8,
                   fontSize: 11.5,
                   color: '#fbbf24',
                   textAlign: 'center',
                 }}
               >
-                🔒 Đang trong trận — hãy bấm Đầu hàng để đổi chế độ hoặc chơi ván mới.
+                🔒 Đang trong trận — hãy bấm Đầu hàng ở tab Ván đấu để đổi chế độ hoặc chơi ván mới.
               </div>
             )}
+
             {!onlineSession && !sandboxMode && botConfig?.enabled && (
               <div
                 style={{
-                  marginTop: 8,
-                  padding: '8px 10px',
+                  marginTop: 10,
+                  padding: '10px',
                   background: '#1e1d1b',
                   border: '1px solid #3c3a36',
                   borderRadius: 6,
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 6,
+                  gap: 7,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12 }}>
@@ -1001,7 +1066,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
               </div>
             )}
           </div>
-        </>
+        </div>
       ) : (
         <div className="rules-scroll">
           <h3 style={{ marginTop: 0, color: '#fff', fontSize: 16 }}>

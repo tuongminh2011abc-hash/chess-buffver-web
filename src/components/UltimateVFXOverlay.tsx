@@ -63,6 +63,11 @@ const BANNER_META: Record<
     subtitle: 'Hợp thể năng lượng — Quân cờ tiến hóa!',
     variant: 'fusion',
   },
+  cannon_strike: {
+    title: '💣 PHÁO ĐÀI KHAI HỎA',
+    subtitle: 'Đạn pháo giáng xuống chiến trường!',
+    variant: 'meteor',
+  },
 };
 
 const IMPACT_PARTICLES = Array.from({ length: 20 }, (_, i) => {
@@ -328,7 +333,14 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
   flipped,
   boardSize = 8,
 }) => {
-  const banner = BANNER_META[event.type];
+  const banner =
+    event.type === 'piece_fusion' && event.pieceFusion?.isRoyalFusion
+      ? {
+          title: '👑⚡ DUNG HỢP HOÀNG GIA',
+          subtitle: 'Hiến tế hoàn tất — Hậu Mã Đế Vương giáng lâm!',
+          variant: 'royal-fusion',
+        }
+      : BANNER_META[event.type];
   const [morphedToQueen, setMorphedToQueen] = useState(false);
   const [morphedFusion, setMorphedFusion] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -911,11 +923,13 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
         );
       })()}
 
-      {/* 8. PIECE FUSION — Quantum-Alchemy DNA Convergence & Evolution */}
+      {/* 8. PIECE FUSION — Quantum-Alchemy DNA (standard) OR Imperial Gold-Crimson Sovereign (Q+N) */}
       {event.type === 'piece_fusion' && event.pieceFusion && (() => {
         const pf = event.pieceFusion;
+        const isRoyal = !!pf.isRoyalFusion;
         const base = toBoardPercent(pf.basePos, flipped, boardSize);
         const mat = toBoardPercent(pf.materialPos, flipped, boardSize);
+        const sacPts = (pf.sacrifices ?? []).map((s) => toBoardPercent(s, flipped, boardSize));
         const dx = base.x - mat.x;
         const dy = base.y - mat.y;
         const len = Math.hypot(dx, dy) || 1;
@@ -927,23 +941,23 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
         const helixPath1 = `M ${mat.x} ${mat.y} Q ${mx + nx * curveAmp} ${my + ny * curveAmp} ${base.x} ${base.y}`;
         const helixPath2 = `M ${mat.x} ${mat.y} Q ${mx - nx * curveAmp} ${my - ny * curveAmp} ${base.x} ${base.y}`;
         const cellPct = 100 / boardSize;
-        const flyDx = `${dx / cellPct * 100}%`;
-        const flyDy = `${dy / cellPct * 100}%`;
+        const flyDx = `${(dx / cellPct) * 100}%`;
+        const flyDy = `${(dy / cellPct) * 100}%`;
 
         return (
           <>
-            {/* Twin DNA energy ribbons + core laser tether */}
+            {/* Twin DNA energy ribbons + core laser tether (+ sacrifice arcs for Q+N) */}
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-full">
               <defs>
                 <linearGradient id="fusion-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#a855f7" />
-                  <stop offset="50%" stopColor="#22d3ee" />
+                  <stop offset="0%" stopColor={isRoyal ? '#ef4444' : '#a855f7'} />
+                  <stop offset="50%" stopColor={isRoyal ? '#f59e0b' : '#22d3ee'} />
                   <stop offset="100%" stopColor="#fde047" />
                 </linearGradient>
                 <linearGradient id="fusion-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#22d3ee" />
-                  <stop offset="50%" stopColor="#e879f9" />
-                  <stop offset="100%" stopColor="#67e8f9" />
+                  <stop offset="0%" stopColor={isRoyal ? '#fde047' : '#22d3ee'} />
+                  <stop offset="50%" stopColor={isRoyal ? '#dc2626' : '#e879f9'} />
+                  <stop offset="100%" stopColor={isRoyal ? '#fef08a' : '#67e8f9'} />
                 </linearGradient>
                 <filter id="fusion-glow" x="-30%" y="-30%" width="160%" height="160%">
                   <feGaussianBlur stdDeviation="0.9" result="blur" />
@@ -954,11 +968,24 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                 </filter>
               </defs>
               <g filter="url(#fusion-glow)">
+                {sacPts.map((sp, i) => (
+                  <line
+                    key={`sac-${i}`}
+                    x1={sp.x}
+                    y1={sp.y}
+                    x2={base.x}
+                    y2={base.y}
+                    stroke="#ef4444"
+                    strokeWidth="1.4"
+                    strokeDasharray="140"
+                    className="vfx-fusion-beam"
+                  />
+                ))}
                 <path
                   d={helixPath1}
                   fill="none"
                   stroke="url(#fusion-grad-1)"
-                  strokeWidth="1.5"
+                  strokeWidth={isRoyal ? '2.1' : '1.5'}
                   strokeLinecap="round"
                   strokeDasharray="140"
                   className="vfx-fusion-beam"
@@ -967,7 +994,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                   d={helixPath2}
                   fill="none"
                   stroke="url(#fusion-grad-2)"
-                  strokeWidth="1.5"
+                  strokeWidth={isRoyal ? '2.1' : '1.5'}
                   strokeLinecap="round"
                   strokeDasharray="140"
                   className="vfx-fusion-beam delay"
@@ -984,6 +1011,24 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                 />
               </g>
             </svg>
+
+            {/* Sacrifice bursts for Queen + Knight */}
+            {isRoyal &&
+              sacPts.map((sp, i) => (
+                <div
+                  key={`sac-ring-${i}`}
+                  style={{
+                    left: `${sp.x}%`,
+                    top: `${sp.y}%`,
+                    width: `${cellPct * 1.1}%`,
+                    height: `${cellPct * 1.1}%`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  className="vfx-abs-center"
+                >
+                  <div className="vfx-royal-sac-ring" />
+                </div>
+              ))}
 
             {/* Counter-rotating Quantum-Alchemy Nexus around base square */}
             <div
@@ -1108,6 +1153,56 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                   fusionBishopColors={morphedFusion ? pf.resultBishopColors : undefined}
                 />
               </div>
+            </div>
+          </>
+        );
+      })()}
+      {/* 9. CANNON STRIKE — Cannonball Meteor Impact & Crater */}
+      {event.type === 'cannon_strike' && event.cannonStrike && (() => {
+        const target = toBoardPercent(event.cannonStrike.targetPos, flipped, boardSize);
+        const cellPct = 100 / boardSize;
+        return (
+          <>
+            <div
+              style={{
+                left: `${target.x}%`,
+                top: `${target.y}%`,
+                width: `${cellPct * 1.9}%`,
+                height: `${cellPct * 1.9}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="vfx-abs-center"
+            >
+              <div className="vfx-meteor-ring vfx-promote-burst" />
+              <div className="vfx-cannon-crater-glow" />
+              {IMPACT_PARTICLES.slice(0, 14).map((p, i) => (
+                <span
+                  key={i}
+                  className={`vfx-impact-particle ${p.isHot ? 'hot' : 'ember'}`}
+                  style={
+                    {
+                      '--px': p.px,
+                      '--py': p.py,
+                      '--prot': p.prot,
+                      width: p.psize,
+                      height: p.psize,
+                      animationDelay: `0.6s`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+            <div
+              style={{
+                left: `${target.x}%`,
+                top: `${target.y}%`,
+                width: `${cellPct * 0.9}%`,
+                height: `${cellPct * 0.9}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="vfx-abs-center"
+            >
+              <div className="vfx-cannon-ball-drop" />
             </div>
           </>
         );

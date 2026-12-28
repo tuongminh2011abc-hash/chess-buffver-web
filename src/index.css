@@ -737,6 +737,9 @@ body,
   border-bottom: 1px solid #35322e;
   display: flex;
   flex-direction: column;
+  max-height: 48%;
+  overflow-y: auto;
+  flex-shrink: 0;
   gap: 6px;
   max-height: 46%;
   overflow-y: auto;
@@ -978,6 +981,7 @@ body,
 /* === MOVES LIST === */
 .moves-container {
   flex: 1;
+  min-height: 112px;
   overflow-y: auto;
   padding: 6px 0;
   background-color: var(--bg-panel);
@@ -2104,6 +2108,321 @@ body,
 .vfx-radial-spark.fusion-violet {
   background: #f0abfc;
   box-shadow: 0 0 10px #a855f7, 0 0 18px #e879f9;
+}
+
+/* === ROYAL FUSION (Q+N) VFX === */
+.vfx-banner.royal-fusion {
+  border-color: rgba(251, 191, 36, 0.95);
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.96), rgba(30, 20, 10, 0.96) 52%, rgba(180, 83, 9, 0.95));
+  box-shadow: 0 10px 38px rgba(245, 158, 11, 0.55), 0 0 32px rgba(239, 68, 68, 0.45);
+}
+
+.vfx-banner.royal-fusion .vfx-banner-title {
+  background: linear-gradient(90deg, #fef08a, #fbbf24, #fca5a5);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes vfxRoyalSacBurst {
+  0% { transform: scale(0.4); opacity: 1; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+.vfx-royal-sac-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3.5px solid #ef4444;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.55), rgba(220, 38, 38, 0.25));
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.9);
+  animation: vfxRoyalSacBurst 0.9s ease-out forwards;
+}
+
+/* === CANNON STRIKE VFX === */
+@keyframes vfxCannonDrop {
+  0% { transform: translate(-220%, -260%) scale(1.65); opacity: 0; }
+  18% { opacity: 1; }
+  66% { transform: translate(0, 0) scale(1); opacity: 1; }
+  78% { transform: translate(0, 0) scale(1.45); opacity: 0.9; }
+  100% { transform: translate(0, 0) scale(0.2); opacity: 0; }
+}
+
+.vfx-cannon-ball-drop {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #94a3b8 0%, #1e293b 52%, #020617 100%);
+  box-shadow: 0 0 26px #f97316, 0 0 46px #ef4444;
+  animation: vfxCannonDrop 1.25s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+@keyframes vfxCannonCraterGlow {
+  0%, 45% { transform: scale(0.2); opacity: 0; }
+  60% { transform: scale(1.1); opacity: 0.95; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+
+.vfx-cannon-crater-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.92), rgba(249, 115, 22, 0.65) 45%, rgba(127, 29, 29, 0.35) 75%, transparent 100%);
+  filter: blur(6px);
+  animation: vfxCannonCraterGlow 1.5s ease-out forwards;
+}
+
+/* === RIGHT PANEL SETUP TAB === */
+.setup-tab-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px;
+  background-color: var(--bg-panel);
+}
+
+.setup-panel-card {
+  background: #23211e;
+  border: 1px solid #383530;
+  border-radius: 8px;
+  padding: 12px;
+  gap: 8px;
+}
+
+.setup-section-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #bababa;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin-bottom: 4px;
+}
+
+.setup-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.panel-actions.in-match-compact {
+  padding: 8px 10px;
+  border-top: 1px solid #35322e;
+  flex-shrink: 0;
+}
+
+/* === 2x2 MINI CANNON BOARD (LEFT SIDE) === */
+.cannon-side-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px 6px;
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.cannon-panel-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border-radius: 10px;
+  background: rgba(33, 31, 29, 0.92);
+  border: 1.5px solid #3d3a35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.cannon-panel-slot.ready-turn {
+  border-color: #f97316;
+  box-shadow: 0 0 20px rgba(249, 115, 22, 0.45), 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.cannon-panel-slot.targeting {
+  border-color: #fde047;
+  box-shadow: 0 0 26px rgba(250, 204, 21, 0.72);
+}
+
+.cannon-panel-slot.broken {
+  opacity: 0.65;
+  border-color: #7f1d1d;
+}
+
+.cannon-panel-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e6e4e1;
+  letter-spacing: 0.2px;
+}
+
+.cannon-ammo-row {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.cannon-ammo-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  transition: all 0.25s ease;
+}
+
+.cannon-ammo-dot.filled {
+  background: radial-gradient(circle at 35% 35%, #fef08a, #f97316 65%, #b45309);
+  border: 1px solid #fde68a;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.75);
+}
+
+.cannon-ammo-dot.empty {
+  background: #1b1917;
+  border: 1px solid #46423d;
+}
+
+@keyframes cannonAmmoPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.22); box-shadow: 0 0 12px #fde047; }
+}
+
+.cannon-ammo-dot.filled.pulse {
+  animation: cannonAmmoPulse 0.9s ease-in-out infinite;
+}
+
+.cannon-miniboard-wrap {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  perspective: 460px;
+}
+
+.cannon-miniboard-wrap:disabled {
+  cursor: default;
+}
+
+.cannon-miniboard {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  border: 3px solid #3c3a36;
+  border-radius: 6px;
+  overflow: visible;
+  transform: rotateX(18deg);
+  transform-style: preserve-3d;
+  box-shadow: 0 14px 20px rgba(0, 0, 0, 0.45);
+}
+
+.cannon-miniboard .sq.light {
+  background: #eeeed2;
+}
+
+.cannon-miniboard .sq.dark {
+  background: #769656;
+}
+
+.cannon-3d-stage {
+  position: absolute;
+  inset: -14% -6% 4% -6%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform: translateZ(18px);
+}
+
+.cannon-3d-shadow {
+  position: absolute;
+  bottom: 4%;
+  width: 72%;
+  height: 16%;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.42);
+  filter: blur(5px);
+}
+
+@keyframes cannonIdleBob {
+  0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+  50% { transform: translateY(-5px) rotate(2deg); }
+}
+
+@keyframes cannonReadyCharge {
+  0%, 100% { transform: translateY(-2px) scale(1.02) rotate(-2deg); filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.85)); }
+  50% { transform: translateY(-7px) scale(1.08) rotate(2deg); filter: drop-shadow(0 0 18px rgba(253, 224, 71, 0.95)); }
+}
+
+.cannon-3d-body {
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  animation: cannonIdleBob 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.48));
+}
+
+.cannon-3d-stage.ready .cannon-3d-body {
+  animation: cannonReadyCharge 1.25s ease-in-out infinite;
+}
+
+.cannon-3d-stage.broken .cannon-3d-body {
+  animation: none;
+  filter: grayscale(0.75) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+  transform: rotate(-14deg) translateY(6px);
+}
+
+@keyframes cannonBarrelRecoilIdle {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-2.4deg) translateX(-1px); }
+}
+
+.cannon-3d-barrel {
+  transform-origin: 58px 36px;
+  animation: cannonBarrelRecoilIdle 2.6s ease-in-out infinite;
+}
+
+@keyframes cannonFuseFlicker {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.45); }
+}
+
+.cannon-fuse-spark {
+  transform-origin: 18px 18px;
+  animation: cannonFuseFlicker 0.55s ease-in-out infinite;
+}
+
+.cannon-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: #1a1917;
+  border: 1px solid #3c3a36;
+}
+
+.cannon-status-pill .ready-txt {
+  color: #fde047;
+}
+
+.cannon-status-pill .cool-txt {
+  color: #cbd5e1;
+}
+
+.cannon-status-pill .broken-txt {
+  color: #f87171;
+}
+
+@media (max-width: 980px) {
+  .cannon-side-panel {
+    flex-direction: row;
+    justify-content: center;
+    padding: 4px 0 8px;
+    gap: 12px;
+  }
+  .cannon-miniboard {
+    width: 82px;
+    height: 82px;
+  }
 }
 
 .vfx-meteor-trail-2 {
