@@ -211,11 +211,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   const toScreenCoords = (pos: Pos) => {
     const colIdx = flipped ? boardCols - 1 - pos.c : pos.c;
     const rowIdx = flipped ? boardRows - 1 - pos.r : pos.r;
-    const cellPctX = 100 / boardCols;
-    const cellPctY = 100 / boardRows;
     return {
-      x: colIdx * cellPctX + cellPctX / 2,
-      y: rowIdx * cellPctY + cellPctY / 2,
+      x: (colIdx + 0.5) * 12.5,
+      y: (rowIdx + 0.5) * 12.5,
     };
   };
 
@@ -575,7 +573,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       {/* Right-click Arrows Overlay */}
       {arrows.length > 0 && (
         <svg
-          viewBox="0 0 100 100"
+          viewBox={`0 0 ${boardCols * 12.5} ${boardRows * 12.5}`}
           style={{
             position: 'absolute',
             inset: 0,
@@ -622,16 +620,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
         board.flatMap((row, r) =>
           row.map((p, c) => {
             if (!p || p.type !== 'q' || !queenFrenzyColors[p.color]) return null;
-            const col = flipped ? 7 - c : c;
-            const rowIdx = flipped ? 7 - r : r;
+            const col = flipped ? boardCols - 1 - c : c;
+            const rowIdx = flipped ? boardRows - 1 - r : r;
             const isReady = hasQueenFrenzySupport(board, { r, c }, p.color);
             return (
               <div
                 key={`frenzy-${p.color}-${r}-${c}`}
                 className={`vfx-frenzy-3x3-follow ${isReady ? 'ready' : 'dim'}`}
                 style={{
-                  left: `${(col + 0.5) * 12.5}%`,
-                  top: `${(rowIdx + 0.5) * 12.5}%`,
+                  left: `${(col + 0.5) * (100 / boardCols)}%`,
+                  top: `${(rowIdx + 0.5) * (100 / boardRows)}%`,
                 }}
               >
                 <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
@@ -678,12 +676,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
 
         const rooksByColor: Record<Color, Pos[]> = { w: [], b: [] };
 
-        for (let r = 0; r < 8; r++) {
-          for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < boardRows; r++) {
+          for (let c = 0; c < boardCols; c++) {
             const p = board[r][c];
             if (!p) continue;
-            const col = flipped ? 7 - c : c;
-            const rowIdx = flipped ? 7 - r : r;
+            const col = flipped ? boardCols - 1 - c : c;
+            const rowIdx = flipped ? boardRows - 1 - r : r;
 
             // Knight Aura 3x3 (Purple)
             if (p.type === 'n' && hasKnightAura(p.color)) {
@@ -693,7 +691,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                   if (dr === 0 && dc === 0) continue;
                   const nr = r + dr;
                   const nc = c + dc;
-                  if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                  if (nr >= 0 && nr < boardRows && nc >= 0 && nc < boardCols) {
                     const adj = board[nr][nc];
                     if (adj && adj.color !== p.color) hasEnemyInside = true;
                   }
@@ -703,7 +701,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 <div
                   key={`kaura-${p.color}-${r}-${c}`}
                   className={`vfx-frenzy-3x3-follow ${hasEnemyInside ? 'ready' : 'dim'}`}
-                  style={{ left: `${(col + 0.5) * 12.5}%`, top: `${(rowIdx + 0.5) * 12.5}%` }}
+                  style={{ left: `${(col + 0.5) * (100 / boardCols)}%`, top: `${(rowIdx + 0.5) * (100 / boardRows)}%` }}
                 >
                   <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
                     <rect
@@ -732,7 +730,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                   if (dr === 0 && dc === 0) continue;
                   const nr = r + dr;
                   const nc = c + dc;
-                  if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+                  if (nr >= 0 && nr < boardRows && nc >= 0 && nc < boardCols) {
                     const adj = board[nr][nc];
                     if (adj && adj.color === p.color && adj.type === 'p') hasPawnInside = true;
                   }
@@ -742,7 +740,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 <div
                   key={`pguard-${p.color}-${r}-${c}`}
                   className={`vfx-frenzy-3x3-follow ${hasPawnInside ? 'ready' : 'dim'}`}
-                  style={{ left: `${(col + 0.5) * 12.5}%`, top: `${(rowIdx + 0.5) * 12.5}%` }}
+                  style={{ left: `${(col + 0.5) * (100 / boardCols)}%`, top: `${(rowIdx + 0.5) * (100 / boardRows)}%` }}
                 >
                   <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
                     <rect
@@ -769,33 +767,33 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             }
 
             // Pawn Rally link between horizontally adjacent allied Pawns (Amber)
-            if (p.type === 'p' && hasPawnRally(p.color) && c + 1 < 8) {
+            if (p.type === 'p' && hasPawnRally(p.color) && c + 1 < boardCols) {
               const rightP = board[r][c + 1];
               if (rightP && rightP.color === p.color && rightP.type === 'p') {
-                const c2 = flipped ? 7 - (c + 1) : c + 1;
+                const c2 = flipped ? boardCols - 1 - (c + 1) : c + 1;
                 links.push(
                   <g key={`prally-${p.color}-${r}-${c}`}>
                     <line
-                      x1={(col + 0.5) * 12.5}
-                      y1={(rowIdx + 0.5) * 12.5}
-                      x2={(c2 + 0.5) * 12.5}
-                      y2={(rowIdx + 0.5) * 12.5}
+                      x1={(col + 0.5) * (100 / boardCols)}
+                      y1={(rowIdx + 0.5) * (100 / boardRows)}
+                      x2={(c2 + 0.5) * (100 / boardCols)}
+                      y2={(rowIdx + 0.5) * (100 / boardRows)}
                       stroke="rgba(245, 158, 11, 0.35)"
                       strokeWidth="2.8"
                       strokeLinecap="round"
                     />
                     <line
-                      x1={(col + 0.5) * 12.5}
-                      y1={(rowIdx + 0.5) * 12.5}
-                      x2={(c2 + 0.5) * 12.5}
-                      y2={(rowIdx + 0.5) * 12.5}
+                      x1={(col + 0.5) * (100 / boardCols)}
+                      y1={(rowIdx + 0.5) * (100 / boardRows)}
+                      x2={(c2 + 0.5) * (100 / boardCols)}
+                      y2={(rowIdx + 0.5) * (100 / boardRows)}
                       stroke="#fbbf24"
                       strokeWidth="1.2"
                       strokeDasharray="4 2"
                       className="vfx-tether-line"
                     />
-                    <circle cx={(col + 0.5) * 12.5} cy={(rowIdx + 0.5) * 12.5} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
-                    <circle cx={(c2 + 0.5) * 12.5} cy={(rowIdx + 0.5) * 12.5} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
+                    <circle cx={(col + 0.5) * (100 / boardCols)} cy={(rowIdx + 0.5) * (100 / boardRows)} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
+                    <circle cx={(c2 + 0.5) * (100 / boardCols)} cy={(rowIdx + 0.5) * (100 / boardRows)} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
                   </g>
                 );
               }
@@ -825,33 +823,33 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 nc += dc;
               }
               if (clear) {
-                const ax = (flipped ? 7 - a.c : a.c) + 0.5;
-                const ay = (flipped ? 7 - a.r : a.r) + 0.5;
-                const bx = (flipped ? 7 - b.c : b.c) + 0.5;
-                const by = (flipped ? 7 - b.r : b.r) + 0.5;
+                const ax = ((flipped ? boardCols - 1 - a.c : a.c) + 0.5) * (100 / boardCols);
+                const ay = ((flipped ? boardRows - 1 - a.r : a.r) + 0.5) * (100 / boardRows);
+                const bx = ((flipped ? boardCols - 1 - b.c : b.c) + 0.5) * (100 / boardCols);
+                const by = ((flipped ? boardRows - 1 - b.r : b.r) + 0.5) * (100 / boardRows);
                 links.push(
                   <g key={`rsnipe-${side}-${i}-${j}`}>
                     <line
-                      x1={ax * 12.5}
-                      y1={ay * 12.5}
-                      x2={bx * 12.5}
-                      y2={by * 12.5}
+                      x1={ax}
+                      y1={ay}
+                      x2={bx}
+                      y2={by}
                       stroke="rgba(6, 182, 212, 0.35)"
                       strokeWidth="3.2"
                       strokeLinecap="round"
                     />
                     <line
-                      x1={ax * 12.5}
-                      y1={ay * 12.5}
-                      x2={bx * 12.5}
-                      y2={by * 12.5}
+                      x1={ax}
+                      y1={ay}
+                      x2={bx}
+                      y2={by}
                       stroke="#22d3ee"
                       strokeWidth="1.35"
                       strokeDasharray="5 3"
                       className="vfx-tether-line"
                     />
-                    <circle cx={ax * 12.5} cy={ay * 12.5} r="4.8" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.9" />
-                    <circle cx={bx * 12.5} cy={by * 12.5} r="4.8" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.9" />
+                    <circle cx={ax} cy={ay} r="4.8" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.9" />
+                    <circle cx={bx} cy={by} r="4.8" fill="none" stroke="#06b6d4" strokeWidth="1" opacity="0.9" />
                   </g>
                 );
               }
@@ -917,9 +915,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           <div
             className="promo-picker"
             style={{
-              left: `${(flipped ? 7 - pendingPromotion.to.c : pendingPromotion.to.c) * 12.5}%`,
+              left: `${(flipped ? boardCols - 1 - pendingPromotion.to.c : pendingPromotion.to.c) * (100 / boardCols)}%`,
               top:
-                (flipped ? 7 - pendingPromotion.to.r : pendingPromotion.to.r) === 0
+                (flipped ? boardRows - 1 - pendingPromotion.to.r : pendingPromotion.to.r) === 0
                   ? '0%'
                   : '50%',
             }}

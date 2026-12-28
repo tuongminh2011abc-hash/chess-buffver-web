@@ -1808,6 +1808,10 @@ export function App() {
     setActiveBuffTarget(null);
     setGame((prev) => {
       const playedIds = (prev.eventHistory ?? []).map((h) => h.eventId);
+      if (eventId && playedIds.includes(eventId)) {
+        triggerToast('ℹ️ Event này đã được kích hoạt trong ván này rồi!');
+        return prev;
+      }
       const pending = eventId
         ? {
             id: `sb_evt_${eventId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1833,6 +1837,11 @@ export function App() {
     setActiveBuffTarget(null);
     let summaryText = '';
     setGame((prev) => {
+      const playedIds = (prev.eventHistory ?? []).map((h) => h.eventId);
+      if (playedIds.includes(eventId)) {
+        triggerToast('ℹ️ Event này đã được kích hoạt trong ván này rồi!');
+        return prev;
+      }
       const applied = applyEventWithEngine(
         { ...prev, status: 'playing', result: null, pendingEvent: null },
         eventId,

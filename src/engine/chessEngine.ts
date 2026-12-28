@@ -381,10 +381,11 @@ export function findKing(board: Board, color: Color): Pos | null {
 
 export function countPieces(board: Board, color: Color): number {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   let count = 0;
   for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      if (board[r][c]?.color === color) count += 1;
+    for (let c = 0; c < cols; c++) {
+      if (board[r]?.[c]?.color === color) count += 1;
     }
   }
   return count;
@@ -408,9 +409,10 @@ function hasPawnGuardAroundKing(board: Board, kingPos: Pos, color: Color): boole
 
 function isPawnRallied(board: Board, pos: Pos, color: Color): boolean {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   for (const dc of [-1, 1]) {
     const nc = pos.c + dc;
-    if (!inBounds(pos.r, nc, size)) continue;
+    if (!inBounds(pos.r, nc, size, cols)) continue;
     const p = board[pos.r][nc];
     if (p && p.color === color && pieceHasType(p, 'p')) return true;
   }
@@ -885,10 +887,11 @@ export function refreshCheckAndStatus(state: GameState): GameState {
   next.isCheckmateIgnoreKing = false;
   if (next.status === 'playing' && next.inCheck[next.turn]) {
     const size = getBoardSize(next.board);
+    const cols = getBoardCols(next.board);
     const enemy = opposite(next.turn);
     let hasSafe = false;
     for (let r = 0; r < size && !hasSafe; r++) {
-      for (let c = 0; c < size && !hasSafe; c++) {
+      for (let c = 0; c < cols && !hasSafe; c++) {
         const p = next.board[r][c];
         if (p && p.color === next.turn) {
           const pseudo = getPseudoMovesForPiece(next.board, { r, c }, next, false);
@@ -990,14 +993,15 @@ function buildSan(move: Move, inCheckAfter: boolean, boardSize = 8): string {
 
 function tryQueenImmortalEscape(board: Board, color: Color, state: GameState): Pos | null {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   const enemy = opposite(color);
   const backRow = color === 'w' ? size - 1 : 0;
-  for (let c = 0; c < size; c++) {
+  for (let c = 0; c < cols; c++) {
     const pos = { r: backRow, c };
     if (!board[backRow][c] && !isSquareAttacked(board, pos, enemy, state)) return pos;
   }
   const secondRow = color === 'w' ? size - 2 : 1;
-  for (let c = 0; c < size; c++) {
+  for (let c = 0; c < cols; c++) {
     const pos = { r: secondRow, c };
     if (!board[secondRow][c] && !isSquareAttacked(board, pos, enemy, state)) return pos;
   }
@@ -1277,7 +1281,7 @@ export function executeMove(
       nextBuffs[defender] = [];
       nextPawnSprintActive[defender] = false;
       for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+        for (let c = 0; c < getBoardCols(nextBoard); c++) {
           const p = nextBoard[r][c];
           if (p && p.color === defender && p.canRetreat) {
             nextBoard[r][c] = { ...p, canRetreat: false };
@@ -1440,7 +1444,8 @@ export function executeMove(
         const pickRandom = (arr: Pos[]) => arr[Math.floor(Math.random() * arr.length)];
         const emptyInRow = (row: number) => {
           const res: Pos[] = [];
-          for (let c = 0; c < size; c++) if (!nextBoard[row][c]) res.push({ r: row, c });
+          const rowCols = getBoardCols(nextBoard);
+          for (let c = 0; c < rowCols; c++) if (!nextBoard[row][c]) res.push({ r: row, c });
           return res;
         };
         let spot: Pos | null = null;
@@ -1464,8 +1469,9 @@ export function executeMove(
             if (row3Safe.length > 0) spot = pickRandom(row3Safe);
             else {
               const allEmpty: Pos[] = [];
+              const boardCols = getBoardCols(nextBoard);
               for (let r = 0; r < size; r++) {
-                for (let c = 0; c < size; c++) if (!nextBoard[r][c]) allEmpty.push({ r, c });
+                for (let c = 0; c < boardCols; c++) if (!nextBoard[r][c]) allEmpty.push({ r, c });
               }
               if (allEmpty.length > 0) spot = pickRandom(allEmpty);
             }
@@ -2453,7 +2459,7 @@ export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
   const rooks: Pos[] = [];
 
   for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+    for (let c = 0; c < cols; c++) {
       const p = board[r][c];
       if (p && p.color === color && pieceHasType(p, 'r')) {
         rooks.push({ r, c });
@@ -2775,6 +2781,12 @@ export function applyEventWithEngine(
   eventId: EventId,
   moveNumber: number
 ): { state: GameState; summary: string } {
+  if ((state.eventHistory ?? []).some((h) => h.eventId === eventId)) {
+    return {
+      state,
+      summary: 'Event này đã xuất hiện trước đó — không thể kích hoạt lại!',
+    };
+  }
   const applied = applyEventEffect(state, eventId, moveNumber, (b, pos) =>
     isSquareControlledByAny(state, b, pos)
   );

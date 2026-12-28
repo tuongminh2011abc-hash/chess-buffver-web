@@ -235,6 +235,7 @@ function pickGiftBoxSquare(
   isControlled?: (board: Board, pos: Pos) => boolean
 ): Pos | null {
   const size = board.length;
+  const cols = getBoardCols(board);
   const occupiedGift = new Set(existing.map((g) => `${g.r},${g.c}`));
 
   // Build row priority bands:
@@ -267,7 +268,7 @@ function pickGiftBoxSquare(
     for (const band of rowBands) {
       const safe: Pos[] = [];
       for (const r of band) {
-        for (let c = 0; c < size; c++) {
+        for (let c = 0; c < cols; c++) {
           if (board[r][c] || occupiedGift.has(`${r},${c}`)) continue;
           if (!isControlled(board, { r, c })) {
             safe.push({ r, c });
@@ -282,7 +283,7 @@ function pickGiftBoxSquare(
   for (const band of rowBands) {
     const empties: Pos[] = [];
     for (const r of band) {
-      for (let c = 0; c < size; c++) {
+      for (let c = 0; c < cols; c++) {
         if (!board[r][c] && !occupiedGift.has(`${r},${c}`)) {
           empties.push({ r, c });
         }
@@ -311,6 +312,7 @@ export function applyEventEffect(
   const def = EVENT_CATALOG[eventId];
   let board = cloneBoardLocal(state.board);
   let size = board.length;
+  let cols = getBoardCols(board);
   const buffs: GameState['buffs'] = {
     w: [...state.buffs.w],
     b: [...state.buffs.b],
@@ -339,7 +341,7 @@ export function applyEventEffect(
     case 'pawn_march': {
       let count = 0;
       for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+        for (let c = 0; c < cols; c++) {
           const p = board[r][c];
           if (p && p.type === 'p' && !p.canRetreat) {
             board[r][c] = { ...p, canRetreat: true };
@@ -366,7 +368,7 @@ export function applyEventEffect(
       for (const color of ['w', 'b'] as Color[]) {
         const startRow = color === 'w' ? size - 2 : 1;
         const empties: number[] = [];
-        for (let c = 0; c < size; c++) {
+        for (let c = 0; c < cols; c++) {
           if (!board[startRow][c]) empties.push(c);
         }
         if (empties.length > 0) {
@@ -422,7 +424,7 @@ export function applyEventEffect(
       let frozen = 0;
       for (const r of [rank5Row, rank4Row]) {
         if (r < 0 || r >= size) continue;
-        for (let c = 1; c < size - 1; c++) {
+        for (let c = 1; c < cols - 1; c++) {
           const p = board[r][c];
           if (p && p.type !== 'k') {
             board[r][c] = { ...p, frozenForTurns: Math.max(1, p.frozenForTurns ?? 0) };
@@ -447,10 +449,10 @@ export function applyEventEffect(
     }
 
     case 'swap_wings': {
-      const flipped = Array.from({ length: size }, () => Array(size).fill(null)) as Board;
+      const flipped = Array.from({ length: size }, () => Array(cols).fill(null)) as Board;
       for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          flipped[r][size - 1 - c] = board[r][c];
+        for (let c = 0; c < cols; c++) {
+          flipped[r][cols - 1 - c] = board[r][c];
         }
       }
       board = flipped;
@@ -458,19 +460,25 @@ export function applyEventEffect(
       enPassant = null;
       if (lastMove) {
         lastMove = {
-          from: { r: lastMove.from.r, c: size - 1 - lastMove.from.c },
-          to: { r: lastMove.to.r, c: size - 1 - lastMove.to.c },
+          from: { r: lastMove.from.r, c: cols - 1 - lastMove.from.c },
+          to: { r: lastMove.to.r, c: cols - 1 - lastMove.to.c },
         };
       }
       if (sanctifiedSquares) {
         sanctifiedSquares = sanctifiedSquares.map((sq) => ({
           ...sq,
-          c: size - 1 - sq.c,
+          c: cols - 1 - sq.c,
+        }));
+      }
+      if (burningZones) {
+        burningZones = burningZones.map((z) => ({
+          ...z,
+          c: cols - 1 - z.c,
         }));
       }
       giftBoxes = giftBoxes.map((g) => ({
         ...g,
-        c: size - 1 - g.c,
+        c: cols - 1 - g.c,
       }));
       break;
     }
@@ -490,7 +498,7 @@ export function applyEventEffect(
     case 'knight_swap_all': {
       let swapped = 0;
       for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+        for (let c = 0; c < cols; c++) {
           const p = board[r][c];
           if (!p) continue;
           if (p.type === 'n') {
@@ -509,7 +517,7 @@ export function applyEventEffect(
     case 'meteor_rain_pawns': {
       const eligible: Pos[] = [];
       for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+        for (let c = 0; c < cols; c++) {
           const p = board[r][c];
           if (p && (p.type === 'k' || p.type === 'q')) continue;
           if (p?.fusionTypes?.includes('q') || p?.fusionTypes?.includes('k')) continue;
@@ -559,7 +567,7 @@ export function applyEventEffect(
       for (const color of ['w', 'b'] as Color[]) {
         const candidates: Pos[] = [];
         for (let r = 0; r < size; r++) {
-          for (let c = 0; c < size; c++) {
+          for (let c = 0; c < cols; c++) {
             const p = board[r][c];
             if (p && p.color === color && p.type !== 'k') {
               candidates.push({ r, c });
@@ -598,6 +606,7 @@ export function applyEventEffect(
         const shiftR = (r: number) => (r >= splitRow ? r + 1 : r);
         board = expanded;
         size = newSize;
+        cols = newSize;
         if (enPassant) {
           enPassant = { r: shiftR(enPassant.r), c: enPassant.c };
         }
@@ -611,6 +620,12 @@ export function applyEventEffect(
           sanctifiedSquares = sanctifiedSquares.map((sq) => ({
             ...sq,
             r: shiftR(sq.r),
+          }));
+        }
+        if (burningZones) {
+          burningZones = burningZones.map((z) => ({
+            ...z,
+            r: shiftR(z.r),
           }));
         }
         giftBoxes = giftBoxes.map((g) => ({
