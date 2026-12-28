@@ -231,6 +231,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             ? ' vfx-shake'
             : ''
       }`}
+      style={{
+        aspectRatio: `${boardCols} / ${boardRows}`,
+        height: boardRows > boardCols ? 'calc(100vh - 32px)' : 'var(--board-size)',
+        width: boardRows > boardCols ? 'auto' : 'var(--board-size)',
+        maxWidth: 'calc(100vw - 540px)',
+      }}
       onContextMenu={handleContextMenu}
     >
       <div
@@ -239,9 +245,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
         style={{
           gridTemplateColumns: `repeat(${boardCols}, 1fr)`,
           gridTemplateRows: `repeat(${boardRows}, 1fr)`,
-          aspectRatio: `${boardCols} / ${boardRows}`,
-          maxHeight: boardRows > boardCols ? '82vh' : undefined,
-          width: boardRows > boardCols ? 'auto' : undefined,
         }}
       >
         {displayRows.map((r, rScreenIdx) =>
@@ -318,7 +321,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                   >
                     <span className="gift-box-emoji">🎁</span>
                     <span className="gift-box-label">
-                      {giftHere.tier === 'ultimate' ? 'Tối thượng' : 'Trung cấp'}
+                      {giftHere.tier === 'hero'
+                        ? 'Anh Hùng'
+                        : giftHere.tier === 'ultimate'
+                        ? 'Tối thượng'
+                        : 'Trung cấp'}
                     </span>
                   </div>
                 )}

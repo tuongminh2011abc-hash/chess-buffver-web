@@ -437,3 +437,65 @@
   font-size: 11px;
   cursor: pointer;
 }
+
+/* === MAXIMIZED BOARD & RIGHT-SIDE PLAYER INFO COLUMN === */
+.board-column {
+  --board-size: min(calc(100vh - 36px), calc(100vw - 560px), 840px) !important;
+  width: auto !important;
+  align-items: center;
+}
+
+.board-side-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 10px;
+  width: 220px;
+  min-width: 190px;
+  padding: 6px 0;
+}
+
+.side-player-card {
+  background: rgba(38, 36, 33, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.side-player-card .player-bar {
+  flex-direction: column;
+  align-items: stretch;
+  height: auto;
+  gap: 8px;
+  padding: 0;
+}
+
+.side-player-card .player-info {
+  gap: 8px;
+}
+
+.side-player-card .player-clock,
+.side-player-card .clock-box {
+  width: 100%;
+  text-align: center;
+  justify-content: center;
+}
+
+.side-info-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.side-info-actions .simplified-toggle-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.hero-skill-bar {
+  width: 100%;
+  max-width: 560px;
+  box-sizing: border-box;
+}

@@ -2274,17 +2274,6 @@ export function App() {
             />
           )}
           <div className="board-column" style={{ position: 'relative' }}>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
-              <button
-                type="button"
-                className={`simplified-toggle-btn${simplifiedMode ? ' active' : ''}`}
-                onClick={() => setSimplifiedMode((v) => !v)}
-              >
-                {simplifiedMode ? '📋 Chế độ đầy đủ' : '✨ Chế độ giản lược'}
-              </button>
-            </div>
-            {renderPlayerBar(topColor)}
-
             <ChessBoard
               board={displayBoard}
               flipped={flipped}
@@ -2327,8 +2316,6 @@ export function App() {
               allowPremoveSelection={!!myPremoveColor && game.turn !== myPremoveColor && game.status === 'playing' && (!!onlineSession ? onlineSession.status === 'playing' : matchStarted)}
               premoveColor={myPremoveColor}
             />
-
-            {renderPlayerBar(bottomColor)}
 
             {/* Hero Ascension Banner */}
             {game.heroAscensionPending && (
@@ -2439,6 +2426,20 @@ export function App() {
                 </div>
               </div>
             )}
+          </div>
+
+          <div className="board-side-info">
+            <div className="side-player-card">{renderPlayerBar(topColor)}</div>
+            <div className="side-info-actions">
+              <button
+                type="button"
+                className={`simplified-toggle-btn${simplifiedMode ? ' active' : ''}`}
+                onClick={() => setSimplifiedMode((v) => !v)}
+              >
+                {simplifiedMode ? '📋 Chế độ đầy đủ' : '✨ Chế độ giản lược'}
+              </button>
+            </div>
+            <div className="side-player-card">{renderPlayerBar(bottomColor)}</div>
           </div>
 
           {simplifiedMode && (() => {
