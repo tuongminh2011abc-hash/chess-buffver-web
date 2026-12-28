@@ -323,6 +323,9 @@ export function applyEventEffect(
   let sanctifiedSquares = state.sanctifiedSquares
     ? state.sanctifiedSquares.map((s) => ({ ...s }))
     : undefined;
+  let burningZones = state.burningZones
+    ? state.burningZones.map((z) => ({ ...z }))
+    : undefined;
   let giftBoxes: GiftBox[] = state.giftBoxes
     ? state.giftBoxes.map((g) => ({ ...g }))
     : [];
@@ -659,6 +662,10 @@ export function applyEventEffect(
       if (sanctifiedSquares) {
         sanctifiedSquares = sanctifiedSquares.map((sq) => ({ ...sq, r: shiftR(sq.r) }));
       }
+      if (burningZones) {
+        burningZones = burningZones.map((z) => ({ ...z, r: shiftR(z.r) }));
+      }
+      size = newRows;
       giftBoxes = giftBoxes.map((g) => ({ ...g, r: shiftR(g.r) }));
 
       // Place 10 Hero Gift Boxes in the middle 2 rows of the 4 newly added empty rows
@@ -715,6 +722,7 @@ export function applyEventEffect(
       enPassant,
       lastMove,
       sanctifiedSquares,
+      burningZones,
       giftBoxes,
       activeEvent,
       lastBoardExpandAt,

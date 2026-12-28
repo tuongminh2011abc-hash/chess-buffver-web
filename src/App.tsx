@@ -274,23 +274,30 @@ export function App() {
       setTimeout(() => sound.meteorIncoming(), 680);
       setTimeout(() => sound.meteorImpact(), 1480);
     } else if (anim.type === 'hero_ascend') {
-      duration = 2000;
-      sound.queenTransform();
-    } else if (anim.type === 'hero_burn_mark') {
-      duration = 1100;
-      sound.buff();
-    } else if (anim.type === 'hero_fire_zone') {
-      duration = 1200;
-      sound.meteorImpact();
-    } else if (anim.type === 'hero_meteor_10') {
-      duration = 1900;
-      sound.meteorIncoming();
-      setTimeout(() => sound.meteorImpact(), 700);
-      setTimeout(() => sound.meteorImpact(), 860);
-    } else if (anim.type === 'hero_great_sword') {
-      duration = 2200;
+      duration = 2100;
       sound.instantPromoteStart();
-      setTimeout(() => sound.meteorImpact(), 750);
+      setTimeout(() => sound.sacrificeShatter(), 700);
+      setTimeout(() => sound.queenTransform(), 1150);
+    } else if (anim.type === 'hero_burn_mark') {
+      duration = 1500;
+      sound.buff();
+      setTimeout(() => sound.meteorImpact(), 320);
+    } else if (anim.type === 'hero_fire_zone') {
+      duration = 1650;
+      sound.meteorIncoming();
+      setTimeout(() => sound.meteorImpact(), 380);
+    } else if (anim.type === 'hero_meteor_10') {
+      duration = 2000;
+      sound.meteorIncoming();
+      setTimeout(() => sound.meteorImpact(), 680);
+      setTimeout(() => sound.meteorImpact(), 820);
+      setTimeout(() => sound.meteorImpact(), 980);
+    } else if (anim.type === 'hero_great_sword') {
+      duration = 2400;
+      sound.instantPromoteStart();
+      setTimeout(() => sound.meteorIncoming(), 320);
+      setTimeout(() => sound.meteorImpact(), 820);
+      setTimeout(() => sound.sacrificeShatter(), 980);
     }
 
     const t = setTimeout(() => setActiveUltimateAnim(null), duration);
@@ -797,6 +804,8 @@ export function App() {
           const p = game.board[r]?.[c];
           if (heroSkillTargeting.skillId === 'meteor_burn') {
             if (p && p.color === enemy) targets.push({ r, c });
+          } else if (heroSkillTargeting.skillId === 'meteor_strike') {
+            if (p && p.color === enemy && p.type !== 'k' && p.type !== 'q') targets.push({ r, c });
           } else if (heroSkillTargeting.skillId === 'meteor_fire_zone') {
             targets.push({ r, c });
           }
@@ -2273,61 +2282,17 @@ export function App() {
               }}
             />
           )}
-          <div className="board-column" style={{ position: 'relative' }}>
-            <ChessBoard
-              board={displayBoard}
-              flipped={flipped}
-              turn={game.turn}
-              inCheck={viewIndex === null ? game.inCheck : { w: false, b: false }}
-              lastMove={displayLastMove}
-              legalMoves={viewIndex === null ? legalMoves : []}
-              selectedSquare={viewIndex === null ? selectedSquare : null}
-              onSquareClick={handleSquareClick}
-              onPieceDrop={handlePieceDrop}
-              pendingPromotion={viewIndex === null ? game.pendingPromotion : null}
-              onSelectPromotion={handleSelectPromotion}
-              buffTargetSquares={buffTargetSquares}
-              buffSelectedSquares={
-                activeBuffTarget?.selectedPositions && activeBuffTarget.selectedPositions.length > 0
-                  ? activeBuffTarget.selectedPositions
-                  : activeBuffTarget?.firstPos
-                  ? [activeBuffTarget.firstPos]
-                  : []
-              }
-              activeBuffId={activeBuffTarget?.def.id}
-              activeBuffStep={activeBuffTarget?.step}
-              activeUltimateAnim={activeUltimateAnim}
-              queenFrenzyColors={{
-                w: game.buffs.w.some((b) => b.defId === 'queen_frenzy'),
-                b: game.buffs.b.some((b) => b.defId === 'queen_frenzy'),
-              }}
-              ownedBuffIds={{
-                w: game.buffs.w.map((b) => b.defId),
-                b: game.buffs.b.map((b) => b.defId),
-              }}
-              sanctifiedSquares={game.sanctifiedSquares}
-              burningZones={game.burningZones}
-              giftBoxes={game.giftBoxes}
-              boardExpandTrigger={game.lastBoardExpandAt}
-              meteorRain={game.lastMeteorRain}
-              isReviewMode={viewIndex !== null || !!activeUltimateAnim}
-              premoves={premoves}
-              onCancelPremove={() => setPremoves([])}
-              allowPremoveSelection={!!myPremoveColor && game.turn !== myPremoveColor && game.status === 'playing' && (!!onlineSession ? onlineSession.status === 'playing' : matchStarted)}
-              premoveColor={myPremoveColor}
-            />
-
-            {/* Hero Ascension Banner */}
-            {game.heroAscensionPending && (
+          {(() => {
+            const isTallBoard = displayBoard.length > (displayBoard[0]?.length || 8);
+            const heroBannerNode = game.heroAscensionPending ? (
               <div className="hero-ascension-banner">
                 <span>
                   🦸 <strong>{game.heroAscensionPending.color === 'w' ? 'Trắng' : 'Đen'}</strong> đã đủ 4 Hộp Quà Anh Hùng! Chọn 1 ô trống an toàn để hi sinh 4 quân cầm quà &amp; triệu hồi <strong>Anh Hùng Hệ Thiên Thạch</strong>!
                 </span>
               </div>
-            )}
+            ) : null;
 
-            {/* Hero 5-Slot Skill Bar (appears when clicking a friendly Hero piece) */}
-            {(() => {
+            const heroSkillBarNode = (() => {
               if (!selectedSquare || viewIndex !== null || game.heroAscensionPending) return null;
               const selPiece = game.board[selectedSquare.r]?.[selectedSquare.c];
               if (!selPiece || !selPiece.isHero || selPiece.color !== game.turn) return null;
@@ -2337,10 +2302,10 @@ export function App() {
                 <div className="hero-skill-bar">
                   <div className="hero-skill-bar-header">
                     <span className="hero-skill-title">
-                      ☄️ Anh Hùng Thiên Thạch • HP {selPiece.hp ?? 100}/{selPiece.maxHp ?? 100}
+                      ☄️ Anh Hùng • HP {selPiece.hp ?? 100}/{selPiece.maxHp ?? 100}
                     </span>
                     <span className="hero-skill-energy">
-                      ⚡ {curEnergy}/{maxEnergy} (+5/nước)
+                      ⚡ {curEnergy}/{maxEnergy} (+5)
                     </span>
                   </div>
                   <div className="hero-skill-slots">
@@ -2386,7 +2351,11 @@ export function App() {
                   </div>
                   {heroSkillTargeting && (
                     <div className="hero-skill-hint">
-                      🎯 {heroSkillTargeting.skillId === 'meteor_burn' ? 'Chọn 1 quân địch trên bàn để ám Hỏa Ám' : 'Chọn 1 ô trên bàn để thả vùng Lửa Trời 2×2'}
+                      🎯 {heroSkillTargeting.skillId === 'meteor_burn'
+                        ? 'Chọn 1 quân địch để ám Hỏa Ám'
+                        : heroSkillTargeting.skillId === 'meteor_strike'
+                        ? 'Chọn 1 quân địch (trừ Vua & Hậu) để thả Thiên Thạch'
+                        : 'Chọn 1 ô để thả Lửa Trời 2×2'}
                       <button
                         type="button"
                         className="hero-skill-cancel"
@@ -2398,9 +2367,73 @@ export function App() {
                   )}
                 </div>
               );
-            })()}
+            })();
 
-            {countdownNum !== null && (
+            return (
+              <>
+                <div
+                  className={`board-column${isTallBoard ? ' is-tall-board' : ''}`}
+                  style={{ position: 'relative' }}
+                >
+                  {!isTallBoard && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4, width: '100%' }}>
+                      <button
+                        type="button"
+                        className={`simplified-toggle-btn${simplifiedMode ? ' active' : ''}`}
+                        onClick={() => setSimplifiedMode((v) => !v)}
+                      >
+                        {simplifiedMode ? '📋 Chế độ đầy đủ' : '✨ Chế độ giản lược'}
+                      </button>
+                    </div>
+                  )}
+                  {!isTallBoard && renderPlayerBar(topColor)}
+
+                  <ChessBoard
+              board={displayBoard}
+              flipped={flipped}
+              turn={game.turn}
+              inCheck={viewIndex === null ? game.inCheck : { w: false, b: false }}
+              lastMove={displayLastMove}
+              legalMoves={viewIndex === null ? legalMoves : []}
+              selectedSquare={viewIndex === null ? selectedSquare : null}
+              onSquareClick={handleSquareClick}
+              onPieceDrop={handlePieceDrop}
+              pendingPromotion={viewIndex === null ? game.pendingPromotion : null}
+              onSelectPromotion={handleSelectPromotion}
+              buffTargetSquares={buffTargetSquares}
+              buffSelectedSquares={
+                activeBuffTarget?.selectedPositions && activeBuffTarget.selectedPositions.length > 0
+                  ? activeBuffTarget.selectedPositions
+                  : activeBuffTarget?.firstPos
+                  ? [activeBuffTarget.firstPos]
+                  : []
+              }
+              activeBuffId={activeBuffTarget?.def.id}
+              activeBuffStep={activeBuffTarget?.step}
+              activeUltimateAnim={activeUltimateAnim}
+              queenFrenzyColors={{
+                w: game.buffs.w.some((b) => b.defId === 'queen_frenzy'),
+                b: game.buffs.b.some((b) => b.defId === 'queen_frenzy'),
+              }}
+              ownedBuffIds={{
+                w: game.buffs.w.map((b) => b.defId),
+                b: game.buffs.b.map((b) => b.defId),
+              }}
+              sanctifiedSquares={game.sanctifiedSquares}
+              burningZones={game.burningZones}
+              giftBoxes={game.giftBoxes}
+              boardExpandTrigger={game.lastBoardExpandAt}
+              meteorRain={game.lastMeteorRain}
+              isReviewMode={viewIndex !== null || !!activeUltimateAnim}
+              premoves={premoves}
+              onCancelPremove={() => setPremoves([])}
+              allowPremoveSelection={!!myPremoveColor && game.turn !== myPremoveColor && game.status === 'playing' && (!!onlineSession ? onlineSession.status === 'playing' : matchStarted)}
+              premoveColor={myPremoveColor}
+            />
+
+                  {!isTallBoard && renderPlayerBar(bottomColor)}
+
+                  {countdownNum !== null && (
               <div
                 style={{
                   position: 'absolute',
@@ -2426,21 +2459,34 @@ export function App() {
                 </div>
               </div>
             )}
-          </div>
+                </div>
 
-          <div className="board-side-info">
-            <div className="side-player-card">{renderPlayerBar(topColor)}</div>
-            <div className="side-info-actions">
-              <button
-                type="button"
-                className={`simplified-toggle-btn${simplifiedMode ? ' active' : ''}`}
-                onClick={() => setSimplifiedMode((v) => !v)}
-              >
-                {simplifiedMode ? '📋 Chế độ đầy đủ' : '✨ Chế độ giản lược'}
-              </button>
-            </div>
-            <div className="side-player-card">{renderPlayerBar(bottomColor)}</div>
-          </div>
+                {(isTallBoard || heroBannerNode || heroSkillBarNode) && (
+                  <div className="board-side-info">
+                    {isTallBoard && (
+                      <div className="side-player-card">{renderPlayerBar(topColor)}</div>
+                    )}
+                    <div className="side-info-middle">
+                      {isTallBoard && (
+                        <button
+                          type="button"
+                          className={`simplified-toggle-btn${simplifiedMode ? ' active' : ''}`}
+                          onClick={() => setSimplifiedMode((v) => !v)}
+                        >
+                          {simplifiedMode ? '📋 Chế độ đầy đủ' : '✨ Chế độ giản lược'}
+                        </button>
+                      )}
+                      {heroBannerNode}
+                      {heroSkillBarNode}
+                    </div>
+                    {isTallBoard && (
+                      <div className="side-player-card">{renderPlayerBar(bottomColor)}</div>
+                    )}
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {simplifiedMode && (() => {
             const isTurn = game.turn === bottomColor && game.status === 'playing';

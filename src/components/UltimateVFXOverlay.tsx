@@ -7,15 +7,21 @@ interface UltimateVFXOverlayProps {
   event: UltimateAnimEvent;
   flipped: boolean;
   boardSize?: number;
+  boardRows?: number;
+  boardCols?: number;
 }
 
-function toBoardPercent(pos: Pos, flipped: boolean, boardSize = 8): { x: number; y: number } {
-  const col = flipped ? boardSize - 1 - pos.c : pos.c;
-  const row = flipped ? boardSize - 1 - pos.r : pos.r;
-  const cellPct = 100 / boardSize;
+function toBoardPercent(
+  pos: Pos,
+  flipped: boolean,
+  boardRows = 8,
+  boardCols = boardRows
+): { x: number; y: number } {
+  const col = flipped ? boardCols - 1 - pos.c : pos.c;
+  const row = flipped ? boardRows - 1 - pos.r : pos.r;
   return {
-    x: (col + 0.5) * cellPct,
-    y: (row + 0.5) * cellPct,
+    x: (col + 0.5) * (100 / boardCols),
+    y: (row + 0.5) * (100 / boardRows),
   };
 }
 
@@ -472,13 +478,14 @@ const CannonStrikeVFX: React.FC<{
   color: Color;
   targetPos: Pos;
   flipped: boolean;
-  boardSize: number;
+  boardRows: number;
+  boardCols: number;
   boardRect: DOMRect | null;
-}> = ({ color, targetPos, flipped, boardSize, boardRect }) => {
+}> = ({ color, targetPos, flipped, boardRows, boardCols, boardRect }) => {
   const [impacted, setImpacted] = useState(false);
   const handleImpact = React.useCallback(() => setImpacted(true), []);
-  const target = toBoardPercent(targetPos, flipped, boardSize);
-  const cellPct = 100 / boardSize;
+  const target = toBoardPercent(targetPos, flipped, boardRows, boardCols);
+  const cellPct = 100 / boardCols;
   const targetPx = boardRect
     ? {
         x: boardRect.left + (boardRect.width * target.x) / 100,
@@ -563,6 +570,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
   event,
   flipped,
   boardSize = 8,
+  boardRows = boardSize,
+  boardCols = boardSize,
 }) => {
   const banner =
     event.type === 'piece_fusion' && event.pieceFusion?.isRoyalFusion
@@ -604,7 +613,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
   // Compute target pixel position on screen for Portal-based off-screen flight
   const getPortalTargetStyle = (pos: Pos): React.CSSProperties | null => {
     if (!boardRect) return null;
-    const pct = toBoardPercent(pos, flipped, boardSize);
+    const pct = toBoardPercent(pos, flipped, boardRows, boardCols);
     return {
       left: `${boardRect.left + (boardRect.width * pct.x) / 100}px`,
       top: `${boardRect.top + (boardRect.height * pct.y) / 100}px`,
@@ -626,8 +635,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
 
       {/* 1. INSTANT PROMOTE — Ornate Alchemical 3x3 Seal & Ascension */}
       {event.type === 'instant_promote' && event.instantPromote && (() => {
-        const center = toBoardPercent(event.instantPromote.pawnPos, flipped);
-        const sacrifices = event.instantPromote.sacrifices.map((s) => toBoardPercent(s, flipped));
+        const center = toBoardPercent(event.instantPromote.pawnPos, flipped, boardRows, boardCols);
+        const sacrifices = event.instantPromote.sacrifices.map((s) => toBoardPercent(s, flipped, boardRows, boardCols));
         return (
           <>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-full">
@@ -775,17 +784,20 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
         );
       })()}
 
-      {/* 2. METEOR STRIKE / METEOR RAIN — Full-viewport Portal flight + Crater on board */}
+      {/* 2. METEOR STRIKE / METEOR RAIN / HERO METEOR 10 — Full-viewport Portal flight + Crater on board */}
       {((event.type === 'meteor_strike' && event.meteorStrike) ||
-        (event.type === 'meteor_rain' && event.meteorRain && event.meteorRain.targets.length > 0)) && (() => {
+        (event.type === 'meteor_rain' && event.meteorRain && event.meteorRain.targets.length > 0) ||
+        (event.type === 'hero_meteor_10' && event.heroMeteor10 && event.heroMeteor10.targets.length > 0)) && (() => {
         const targets =
           event.type === 'meteor_rain'
             ? event.meteorRain!.targets
+            : event.type === 'hero_meteor_10'
+            ? event.heroMeteor10!.targets
             : [event.meteorStrike!.targetPos];
         return (
           <>
             {targets.map((targetPos, tIdx) => {
-              const target = toBoardPercent(targetPos, flipped, boardSize);
+              const target = toBoardPercent(targetPos, flipped, boardRows, boardCols);
               const portalStyle = getPortalTargetStyle(targetPos);
               return (
                 <React.Fragment key={`meteor_${tIdx}_${targetPos.r}_${targetPos.c}`}>
@@ -896,8 +908,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
 
       {/* 3. QUEEN IMMORTAL — Sacred Angelic Winged Aegis & Teleportation */}
       {event.type === 'queen_immortal' && event.queenImmortal && (() => {
-        const from = toBoardPercent(event.queenImmortal.fromPos, flipped);
-        const to = toBoardPercent(event.queenImmortal.toPos, flipped);
+        const from = toBoardPercent(event.queenImmortal.fromPos, flipped, boardRows, boardCols);
+        const to = toBoardPercent(event.queenImmortal.toPos, flipped, boardRows, boardCols);
         return (
           <>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-full">
@@ -952,7 +964,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
 
       {/* 4. QUEEN FRENZY — Crimson-Gold Serrated War Mandala */}
       {event.type === 'queen_frenzy' && event.queenFrenzy && (() => {
-        const q = toBoardPercent(event.queenFrenzy.queenPos, flipped);
+        const q = toBoardPercent(event.queenFrenzy.queenPos, flipped, boardRows, boardCols);
         return (
           <div
             style={{
@@ -998,7 +1010,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
 
       {/* 5. VOID BANISH — Cosmic Black Hole Singularity & Accretion Disk */}
       {event.type === 'void_banish' && event.voidBanish && (() => {
-        const t = toBoardPercent(event.voidBanish.targetPos, flipped);
+        const t = toBoardPercent(event.voidBanish.targetPos, flipped, boardRows, boardCols);
         return (
           <div
             style={{
@@ -1047,7 +1059,7 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
 
       {/* 6. CELESTIAL JUDGMENT — Full-viewport Sky Lightning Bolt, Splash Particles & 1.5x1.5 Crack */}
       {event.type === 'celestial_judgment' && event.celestialJudgment && (() => {
-        const t = toBoardPercent(event.celestialJudgment.targetPos, flipped);
+        const t = toBoardPercent(event.celestialJudgment.targetPos, flipped, boardRows, boardCols);
         const portalStyle = getPortalTargetStyle(event.celestialJudgment.targetPos);
         return (
           <>
@@ -1158,9 +1170,9 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
       {event.type === 'piece_fusion' && event.pieceFusion && (() => {
         const pf = event.pieceFusion;
         const isRoyal = !!pf.isRoyalFusion;
-        const base = toBoardPercent(pf.basePos, flipped, boardSize);
-        const mat = toBoardPercent(pf.materialPos, flipped, boardSize);
-        const sacPts = (pf.sacrifices ?? []).map((s) => toBoardPercent(s, flipped, boardSize));
+        const base = toBoardPercent(pf.basePos, flipped, boardRows, boardCols);
+        const mat = toBoardPercent(pf.materialPos, flipped, boardRows, boardCols);
+        const sacPts = (pf.sacrifices ?? []).map((s) => toBoardPercent(s, flipped, boardRows, boardCols));
         const dx = base.x - mat.x;
         const dy = base.y - mat.y;
         const len = Math.hypot(dx, dy) || 1;
@@ -1395,10 +1407,249 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
           color={event.color}
           targetPos={event.cannonStrike.targetPos}
           flipped={flipped}
-          boardSize={boardSize}
+          boardRows={boardRows}
+          boardCols={boardCols}
           boardRect={boardRect}
         />
       )}
+
+      {/* 10. HERO ASCEND — 4 golden sacrifice beams converging into Meteor Hero */}
+      {event.type === 'hero_ascend' && event.heroAscend && (() => {
+        const center = toBoardPercent(event.heroAscend.heroPos, flipped, boardRows, boardCols);
+        const sacrifices = event.heroAscend.sacrifices.map((s) =>
+          toBoardPercent(s, flipped, boardRows, boardCols)
+        );
+        return (
+          <>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-overlay">
+              <defs>
+                <linearGradient id="heroAscendBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#fde047" stopOpacity="0.95" />
+                  <stop offset="50%" stopColor="#fb923c" stopOpacity="1" />
+                  <stop offset="100%" stopColor="#ef4444" stopOpacity="0.95" />
+                </linearGradient>
+              </defs>
+              {sacrifices.map((s, i) => (
+                <line
+                  key={`hbeam_${i}`}
+                  x1={s.x}
+                  y1={s.y}
+                  x2={center.x}
+                  y2={center.y}
+                  stroke="url(#heroAscendBeam)"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                  className="vfx-hero-beam"
+                />
+              ))}
+            </svg>
+            {sacrifices.map((s, i) => (
+              <div
+                key={`hsac_${i}`}
+                className="vfx-abs-center vfx-hero-sac-orb"
+                style={{ left: `${s.x}%`, top: `${s.y}%`, transform: 'translate(-50%, -50%)' }}
+              />
+            ))}
+            <div
+              className="vfx-abs-center"
+              style={{
+                left: `${center.x}%`,
+                top: `${center.y}%`,
+                width: `${(100 / boardCols) * 2.4}%`,
+                height: `${(100 / boardRows) * 2.4}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+            >
+              <div className="vfx-hero-ascend-ring" />
+              <div className="vfx-hero-ascend-ring delay" />
+              <div className="vfx-hero-ascend-core" />
+              {RADIAL_SPARKS_12.map((sp, i) => (
+                <span
+                  key={i}
+                  className="vfx-radial-spark"
+                  style={
+                    {
+                      '--px': sp.px,
+                      '--py': sp.py,
+                      width: sp.size,
+                      height: sp.size,
+                      background: i % 2 === 0 ? '#fde047' : '#f97316',
+                      animationDelay: '0.55s',
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          </>
+        );
+      })()}
+
+      {/* 11. HERO SKILL 1 — Hỏa Ám (Rotating fire rune + erupting flame pillar) */}
+      {event.type === 'hero_burn_mark' && event.heroBurnMark && (() => {
+        const t = toBoardPercent(event.heroBurnMark.targetPos, flipped, boardRows, boardCols);
+        return (
+          <div
+            className="vfx-abs-center"
+            style={{
+              left: `${t.x}%`,
+              top: `${t.y}%`,
+              width: `${(100 / boardCols) * 2.1}%`,
+              height: `${(100 / boardRows) * 2.1}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+          >
+            <svg viewBox="0 0 120 120" className="vfx-hero-burn-rune">
+              <circle cx="60" cy="60" r="46" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="3.2" strokeDasharray="10 6" />
+              <circle cx="60" cy="60" r="30" fill="rgba(251,146,60,0.2)" stroke="#fde047" strokeWidth="2.2" />
+              <path d="M60 14 L72 48 L106 60 L72 72 L60 106 L48 72 L14 60 L48 48 Z" fill="rgba(249,115,22,0.35)" stroke="#fef08a" strokeWidth="1.8" />
+            </svg>
+            <div className="vfx-hero-burn-pillar" />
+            {RISING_EMBERS.map((em, i) => (
+              <span
+                key={i}
+                className="vfx-rising-ember"
+                style={
+                  {
+                    left: em.left,
+                    top: em.top,
+                    width: em.size,
+                    height: em.size,
+                    '--dx': em.dx,
+                    animationDelay: em.delay,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* 12. HERO SKILL 2 — Lửa Trời 2×2 (Magma eruption covering exact 2×2 grid) */}
+      {event.type === 'hero_fire_zone' && event.heroFireZone && (() => {
+        const startR = Math.min(Math.max(0, event.heroFireZone.topLeft.r), Math.max(0, boardRows - 2));
+        const startC = Math.min(Math.max(0, event.heroFireZone.topLeft.c), Math.max(0, boardCols - 2));
+        const leftPct = (flipped ? boardCols - 2 - startC : startC) * (100 / boardCols);
+        const topPct = (flipped ? boardRows - 2 - startR : startR) * (100 / boardRows);
+        const widthPct = (200 / boardCols);
+        const heightPct = (200 / boardRows);
+        return (
+          <div
+            className="vfx-hero-fire-zone"
+            style={{
+              left: `${leftPct}%`,
+              top: `${topPct}%`,
+              width: `${widthPct}%`,
+              height: `${heightPct}%`,
+            }}
+          >
+            <div className="vfx-hero-fire-zone-flash" />
+            <div className="vfx-hero-fire-zone-border" />
+            <div className="vfx-hero-fire-zone-crack">
+              <DetailedImpactCrackSvg variant="meteor" />
+            </div>
+            {RISING_EMBERS.map((em, i) => (
+              <span
+                key={i}
+                className="vfx-rising-ember"
+                style={
+                  {
+                    left: em.left,
+                    top: em.top,
+                    width: em.size,
+                    height: em.size,
+                    '--dx': em.dx,
+                    animationDelay: em.delay,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* 13. HERO ULT — Đại Kiếm Thiên Thạch (Giant plunging greatsword + pawn shatter + AoE rings) */}
+      {event.type === 'hero_great_sword' && event.heroGreatSword && (() => {
+        const center = toBoardPercent(event.heroGreatSword.centerPos, flipped, boardRows, boardCols);
+        const killed = event.heroGreatSword.killedPawns.map((p) =>
+          toBoardPercent(p, flipped, boardRows, boardCols)
+        );
+        const damaged = event.heroGreatSword.damagedTargets.map((p) =>
+          toBoardPercent(p, flipped, boardRows, boardCols)
+        );
+        return (
+          <>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-overlay">
+              {killed.map((k, i) => (
+                <line
+                  key={`gsk_${i}`}
+                  x1={center.x}
+                  y1={center.y}
+                  x2={k.x}
+                  y2={k.y}
+                  stroke="#ef4444"
+                  strokeWidth="1.4"
+                  strokeDasharray="3 2"
+                  className="vfx-hero-sword-arc"
+                />
+              ))}
+            </svg>
+            {killed.map((k, i) => (
+              <div
+                key={`gkx_${i}`}
+                className="vfx-abs-center vfx-hero-kill-x"
+                style={{ left: `${k.x}%`, top: `${k.y}%`, transform: 'translate(-50%, -50%)' }}
+              >
+                ✕
+              </div>
+            ))}
+            {damaged.map((d, i) => (
+              <div
+                key={`gdm_${i}`}
+                className="vfx-abs-center vfx-hero-dmg-pulse"
+                style={{ left: `${d.x}%`, top: `${d.y}%`, transform: 'translate(-50%, -50%)' }}
+              />
+            ))}
+            <div
+              className="vfx-abs-center vfx-hero-sword-impact"
+              style={{
+                left: `${center.x}%`,
+                top: `${center.y}%`,
+                width: `${(100 / boardCols) * 3.8}%`,
+                height: `${(100 / boardRows) * 3.8}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+            >
+              <div className="vfx-meteor-impact-flash" />
+              <div className="vfx-meteor-ring vfx-meteor-shockwave" />
+              <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" />
+              <div style={{ position: 'relative', width: '58%', height: '58%' }}>
+                <DetailedImpactCrackSvg variant="meteor" />
+              </div>
+              <svg viewBox="0 0 120 260" className="vfx-hero-great-sword-svg">
+                <defs>
+                  <linearGradient id="gsBlade" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fef08a" />
+                    <stop offset="45%" stopColor="#f97316" />
+                    <stop offset="100%" stopColor="#b91c1c" />
+                  </linearGradient>
+                  <linearGradient id="gsEdge" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#ffffff" />
+                    <stop offset="100%" stopColor="#fbbf24" />
+                  </linearGradient>
+                </defs>
+                {/* Hilt & pommel */}
+                <circle cx="60" cy="18" r="9" fill="#f59e0b" stroke="#fef08a" strokeWidth="2.5" />
+                <rect x="54" y="25" width="12" height="34" rx="4" fill="#450a0a" stroke="#f59e0b" strokeWidth="2" />
+                {/* Crossguard */}
+                <path d="M22 58 L60 72 L98 58 L92 72 L60 84 L28 72 Z" fill="#f59e0b" stroke="#fef08a" strokeWidth="2" />
+                {/* Blade */}
+                <path d="M44 74 L76 74 L80 205 L60 250 L40 205 Z" fill="url(#gsBlade)" stroke="#fef08a" strokeWidth="2.5" />
+                <path d="M60 78 L60 244" stroke="url(#gsEdge)" strokeWidth="4" strokeLinecap="round" />
+              </svg>
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 });

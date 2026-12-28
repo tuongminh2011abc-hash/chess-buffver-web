@@ -52,14 +52,14 @@ export const HERO_METEOR_SKILLS: HeroSkillDef[] = [
     description: 'Thả 10 thiên thạch vào 10 quân địch bất kỳ: Tốt mất 70% máu, quân khác mất 30% máu.',
   },
   {
-    id: 'meteor_slot_locked',
+    id: 'meteor_strike',
     slot: 4,
-    name: 'Hệ Kế Tiếp',
-    shortName: 'Khóa',
-    icon: '🔒',
-    energyCost: 0,
-    targetMode: 'locked',
-    description: 'Ô kỹ năng dự phòng cho các hệ anh hùng tiếp theo.',
+    name: 'Thiên Thạch',
+    shortName: 'Thiên Thạch',
+    icon: '☄️',
+    energyCost: 60,
+    targetMode: 'enemy_piece',
+    description: 'Giống Thiên Thạch tối thượng: chọn 1 quân địch (trừ Vua & Hậu) và tiêu diệt tức thì.',
   },
   {
     id: 'meteor_great_sword',
@@ -148,15 +148,25 @@ export function getTotalHeroGiftsHeld(board: Board, color: Color): number {
  * - Living Hero pieces of moverColor gain +5 energy (capped at heroMaxEnergy).
  * - Any piece whose HP drops <= 0 is removed from the board.
  */
+export interface TickHeroTurnOptions {
+  skipBurnTargets?: Set<string>;
+  skipZoneCoords?: Set<string>;
+  skipEnergyHeroId?: string;
+}
+
 export function tickHeroTurnEffects(
   board: Board,
   burningZones: BurningZoneSquare[] | undefined,
   moverColor: Color,
-  movedToPos: Pos | null
+  movedToPos: Pos | null,
+  options?: TickHeroTurnOptions
 ): { board: Board; burningZones: BurningZoneSquare[] | undefined; deaths: Piece[] } {
   const rows = board.length;
   const cols = getBoardCols(board);
   const deaths: Piece[] = [];
+  const skipBurn = options?.skipBurnTargets;
+  const skipZone = options?.skipZoneCoords;
+  const skipEnergyHeroId = options?.skipEnergyHeroId;
   const zoneSet = new Set(
     (burningZones ?? []).filter((z) => z.pliesLeft > 0).map((z) => `${z.r},${z.c}`)
   );
@@ -174,15 +184,15 @@ export function tickHeroTurnEffects(
         damage += isMovedPiece ? 2 : 1;
       }
 
-      // Burn DoT (on both sides' moves)
-      if ((p.burnPliesLeft ?? 0) > 0) {
+      // Burn DoT (on both sides' moves, skipped on the turn it was just applied)
+      if ((p.burnPliesLeft ?? 0) > 0 && !skipBurn?.has(`${r},${c}`)) {
         damage += 5;
         const nextBurn = (p.burnPliesLeft ?? 0) - 1;
         p.burnPliesLeft = nextBurn > 0 ? nextBurn : undefined;
       }
 
-      // Burning 2x2 zone (on both sides' moves)
-      if (zoneSet.has(`${r},${c}`)) {
+      // Burning 2x2 zone (on both sides' moves, skipped on the turn it was just placed)
+      if (zoneSet.has(`${r},${c}`) && !skipZone?.has(`${r},${c}`)) {
         damage += 5;
       }
 
@@ -191,8 +201,13 @@ export function tickHeroTurnEffects(
         p = { ...ensured, hp: (ensured.hp ?? ensured.maxHp ?? 10) - damage };
       }
 
-      // Energy regen for living Hero of moverColor
-      if (p.isHero && p.color === moverColor && (p.hp ?? 100) > 0) {
+      // Energy regen for living Hero of moverColor (skipped for hero that just cast a skill)
+      if (
+        p.isHero &&
+        p.color === moverColor &&
+        (p.hp ?? 100) > 0 &&
+        (!skipEnergyHeroId || p.id !== skipEnergyHeroId)
+      ) {
         const maxE = p.heroMaxEnergy ?? 100;
         p.heroEnergy = Math.min(maxE, (p.heroEnergy ?? 0) + 5);
         p.heroMaxEnergy = maxE;
@@ -211,7 +226,9 @@ export function tickHeroTurnEffects(
   void cols;
 
   const nextZones = burningZones
-    ?.map((z) => ({ ...z, pliesLeft: z.pliesLeft - 1 }))
+    ?.map((z) =>
+      skipZone?.has(`${z.r},${z.c}`) ? { ...z } : { ...z, pliesLeft: z.pliesLeft - 1 }
+    )
     .filter((z) => z.pliesLeft > 0);
 
   return {
@@ -250,7 +267,7 @@ export function createMeteorHero(color: Color, idSuffix = ''): Piece {
     maxHp: 100,
     isHero: true,
     heroElement: 'meteor',
-    heroEnergy: 100,
+    heroEnergy: 0,
     heroMaxEnergy: 100,
   };
 }
@@ -265,16 +282,31 @@ export function buildHeroAscensionState(
   const nextBoard = state.board.map((row) => row.map((p) => (p ? { ...p } : null)));
   const carriers = getHeroGiftCarriers(nextBoard, color);
 
-  // Sacrifice up to 4 living gift-holding pieces to fulfill the 4-gift cost
+  // Sacrifice 4 living gift-holding pieces (if fewer than 4 distinct carriers
+  // exist because a piece holds multiple gifts, sacrifice until >= 4 gifts are paid).
   const sacrificed: Pos[] = [];
-  let giftsPaid = 0;
-  for (const cp of carriers) {
-    if (giftsPaid >= 4) break;
-    const piece = nextBoard[cp.r]?.[cp.c];
-    if (!piece) continue;
-    giftsPaid += piece.heroGiftsHeld ?? 0;
-    nextBoard[cp.r][cp.c] = null;
-    sacrificed.push(cp);
+  if (carriers.length >= 4) {
+    const sorted = [...carriers].sort((a, b) => {
+      const ga = nextBoard[a.r]?.[a.c]?.heroGiftsHeld ?? 0;
+      const gb = nextBoard[b.r]?.[b.c]?.heroGiftsHeld ?? 0;
+      return ga - gb;
+    });
+    for (let i = 0; i < 4; i++) {
+      const cp = sorted[i];
+      if (!nextBoard[cp.r]?.[cp.c]) continue;
+      nextBoard[cp.r][cp.c] = null;
+      sacrificed.push(cp);
+    }
+  } else {
+    let giftsPaid = 0;
+    for (const cp of carriers) {
+      if (giftsPaid >= 4) break;
+      const piece = nextBoard[cp.r]?.[cp.c];
+      if (!piece) continue;
+      giftsPaid += piece.heroGiftsHeld ?? 0;
+      nextBoard[cp.r][cp.c] = null;
+      sacrificed.push(cp);
+    }
   }
 
   const hero = createMeteorHero(color);
@@ -304,10 +336,30 @@ export function buildHeroAscensionState(
   };
 }
 
-function shuffle<T>(arr: T[]): T[] {
+function hashSeed(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle<T>(arr: T[], seedKey: string): T[] {
   const copy = [...arr];
+  const rand = mulberry32(hashSeed(seedKey));
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rand() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -355,6 +407,9 @@ export function executeHeroSkillCore(
 
   let anim: GameState['lastUltimateAnim'] = null;
   let san = `[${skill.name}]`;
+  const skipBurnTargets = new Set<string>();
+  const skipZoneCoords = new Set<string>();
+  const seedKey = `${state.fullMoveNumber}|${state.history.length}|${color}|${heroPos.r},${heroPos.c}|${skillId}`;
 
   if (skillId === 'meteor_burn') {
     if (!targetPos) {
@@ -369,6 +424,7 @@ export function executeHeroSkillCore(
       ...ensured,
       burnPliesLeft: 4, // loses 5 HP on each move of both sides for 4 moves
     };
+    skipBurnTargets.add(`${targetPos.r},${targetPos.c}`);
     anim = {
       id: `${Date.now()}_hero_burn_${Math.random().toString(36).slice(2, 6)}`,
       type: 'hero_burn_mark',
@@ -384,6 +440,7 @@ export function executeHeroSkillCore(
     for (const cell of cells) {
       nextBurningZones = nextBurningZones.filter((z) => !(z.r === cell.r && z.c === cell.c));
       nextBurningZones.push({ r: cell.r, c: cell.c, owner: color, pliesLeft: 3 });
+      skipZoneCoords.add(`${cell.r},${cell.c}`);
     }
     anim = {
       id: `${Date.now()}_hero_zone_${Math.random().toString(36).slice(2, 6)}`,
@@ -403,7 +460,7 @@ export function executeHeroSkillCore(
     if (enemies.length === 0) {
       return { nextState: state, label: skill.name, ok: false, error: 'Không có quân địch trên bàn!' };
     }
-    const targets = shuffle(enemies).slice(0, 10);
+    const targets = seededShuffle(enemies, `${seedKey}|${enemies.length}`).slice(0, 10);
     for (const tp of targets) {
       const p = nextBoard[tp.r][tp.c];
       if (!p) continue;
@@ -426,6 +483,26 @@ export function executeHeroSkillCore(
       heroMeteor10: { targets },
     };
     san = `[Mưa 10 Thiên Thạch x${targets.length}]`;
+  } else if (skillId === 'meteor_strike') {
+    if (!targetPos) {
+      return { nextState: state, label: skill.name, ok: false, error: 'Hãy chọn 1 quân địch (trừ Vua & Hậu) để thả Thiên Thạch!' };
+    }
+    const target = nextBoard[targetPos.r]?.[targetPos.c];
+    if (!target || target.color !== enemy) {
+      return { nextState: state, label: skill.name, ok: false, error: 'Mục tiêu phải là quân địch!' };
+    }
+    if (target.type === 'k' || target.type === 'q') {
+      return { nextState: state, label: skill.name, ok: false, error: 'Thiên Thạch không thể nhắm vào Vua hoặc Hậu!' };
+    }
+    nextCapturedBy[color].push(target.type);
+    nextBoard[targetPos.r][targetPos.c] = null;
+    anim = {
+      id: `${Date.now()}_hero_meteor_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'meteor_strike',
+      color,
+      meteorStrike: { targetPos },
+    };
+    san = `[Thiên Thạch]`;
   } else if (skillId === 'meteor_great_sword') {
     const enemyPawns: Pos[] = [];
     const allEnemies: Pos[] = [];
@@ -443,7 +520,7 @@ export function executeHeroSkillCore(
     }
 
     // 1. Kill 3 random enemy pawns instantly
-    const killedPawns = shuffle(enemyPawns).slice(0, 3);
+    const killedPawns = seededShuffle(enemyPawns, `${seedKey}|${enemyPawns.length}|${allEnemies.length}`).slice(0, 3);
     const killedKeys = new Set(killedPawns.map((k) => `${k.r},${k.c}`));
     for (const kp of killedPawns) {
       const p = nextBoard[kp.r][kp.c];
@@ -487,8 +564,14 @@ export function executeHeroSkillCore(
     san = `[Đại Kiếm Thiên Thạch!]`;
   }
 
-  // Advance turn & apply hero turn tick (burn, zones, energy regen)
-  const ticked = tickHeroTurnEffects(nextBoard, nextBurningZones, color, null);
+  // Advance turn & apply hero turn tick (existing burn/zones & other heroes' energy regen)
+  // Skip newly applied burn/zone so they last their full duration starting next ply,
+  // and skip energy regen on the hero that just cast this skill.
+  const ticked = tickHeroTurnEffects(nextBoard, nextBurningZones, color, null, {
+    skipBurnTargets: skipBurnTargets.size > 0 ? skipBurnTargets : undefined,
+    skipZoneCoords: skipZoneCoords.size > 0 ? skipZoneCoords : undefined,
+    skipEnergyHeroId: hero.id,
+  });
   for (const dead of ticked.deaths) {
     const opp: Color = dead.color === 'w' ? 'b' : 'w';
     nextCapturedBy[opp].push(dead.type);

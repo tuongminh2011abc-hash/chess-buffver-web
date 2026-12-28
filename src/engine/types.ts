@@ -100,7 +100,7 @@ export type HeroSkillId =
   | 'meteor_burn'
   | 'meteor_fire_zone'
   | 'meteor_rain_10'
-  | 'meteor_slot_locked'
+  | 'meteor_strike'
   | 'meteor_great_sword';
 
 export interface ActiveEventState {

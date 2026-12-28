@@ -146,7 +146,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [dragState, flipped, onPieceDrop, boardSize]);
+  }, [dragState, flipped, onPieceDrop, boardRows, boardCols]);
 
   const displayRows = useMemo(() => {
     const arr = Array.from({ length: boardRows }, (_, i) => i);
@@ -209,12 +209,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   };
 
   const toScreenCoords = (pos: Pos) => {
-    const colIdx = flipped ? boardSize - 1 - pos.c : pos.c;
-    const rowIdx = flipped ? boardSize - 1 - pos.r : pos.r;
-    const cellPct = 100 / boardSize;
+    const colIdx = flipped ? boardCols - 1 - pos.c : pos.c;
+    const rowIdx = flipped ? boardRows - 1 - pos.r : pos.r;
+    const cellPctX = 100 / boardCols;
+    const cellPctY = 100 / boardRows;
     return {
-      x: colIdx * cellPct + cellPct / 2,
-      y: rowIdx * cellPct + cellPct / 2,
+      x: colIdx * cellPctX + cellPctX / 2,
+      y: rowIdx * cellPctY + cellPctY / 2,
     };
   };
 
@@ -437,7 +438,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                         (allowPremoveSelection && premoveColor === piece.color);
                       if (!canPick) return;
                       const rect = boardRef.current?.getBoundingClientRect();
-                      const sqSize = rect ? rect.width / boardSize : 68;
+                      const sqSize = rect ? rect.width / boardCols : 68;
                       setRightMarked([]);
                       setArrows([]);
                       onSquareClick(pos);
@@ -880,6 +881,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
           event={activeUltimateAnim}
           flipped={flipped}
           boardSize={boardSize}
+          boardRows={boardRows}
+          boardCols={boardCols}
         />
       )}
 
