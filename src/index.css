@@ -2288,41 +2288,32 @@ body,
 }
 
 .cannon-miniboard-wrap {
-  padding: 12px 4px 6px;
+  padding: 6px 4px 4px;
   border: none;
   background: transparent;
   cursor: pointer;
-  perspective: 520px;
 }
 
 .cannon-miniboard-wrap:disabled {
   cursor: default;
 }
 
-.cannon-miniboard-3d {
+.cannon-miniboard {
   position: relative;
   width: 108px;
   height: 108px;
-  transform-style: preserve-3d;
-  transform: rotateX(24deg) rotateY(-14deg);
-  transition: transform 0.3s ease;
-}
-
-.cannon-miniboard-wrap:not(:disabled):hover .cannon-miniboard-3d {
-  transform: rotateX(20deg) rotateY(-6deg) scale(1.04);
-}
-
-.cannon-miniboard {
-  position: absolute;
-  inset: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
   border: 3px solid #3c3a36;
-  border-radius: 4px;
-  overflow: hidden;
-  transform: rotateX(58deg) translateZ(-22px);
-  box-shadow: 0 18px 26px rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+  overflow: visible;
+  box-shadow: 0 12px 22px rgba(0, 0, 0, 0.45);
+  transition: transform 0.25s ease;
+}
+
+.cannon-miniboard-wrap:not(:disabled):hover .cannon-miniboard {
+  transform: scale(1.05);
 }
 
 .cannon-miniboard .sq.light {
@@ -2333,326 +2324,137 @@ body,
   background: #769656;
 }
 
-.cannon-board-edge {
+/* === SHADED 2D MONOCHROME CANNON MODEL === */
+.cannon-2d-stage {
   position: absolute;
-  pointer-events: none;
-  background: linear-gradient(180deg, #4a453f, #262320);
-  border: 1px solid #1b1917;
-}
-
-.cannon-board-edge.front {
-  left: 0;
-  right: 0;
-  bottom: 12px;
-  height: 10px;
-  transform: translateZ(-2px) rotateX(0deg);
-  border-radius: 0 0 3px 3px;
-}
-
-.cannon-board-edge.side {
-  display: none;
-}
-
-/* === TRUE 3D MONOCHROME CHESS CANNON MODEL === */
-.c3d-scene {
-  position: absolute;
-  inset: 0;
+  inset: -14% -8% 2% -8%;
   display: flex;
   align-items: center;
   justify-content: center;
-  transform-style: preserve-3d;
   pointer-events: none;
-  /* White chess piece palette (ivory / porcelain / slate outline) */
-  --c-light: #ffffff;
-  --c-main: #f0eee9;
-  --c-side: #d2cfc7;
-  --c-dark: #aca89f;
-  --c-deep: #78746c;
-  --c-stroke: #312e2b;
-  --c-bore: #262421;
-  --c-ring: #fafaf7;
 }
 
-.c3d-scene.c3d-black {
-  /* Black chess piece palette (obsidian / graphite / charcoal highlight) */
-  --c-light: #6e6a65;
-  --c-main: #4b4844;
-  --c-side: #34322f;
-  --c-dark: #252320;
-  --c-deep: #181715;
-  --c-stroke: #11100f;
-  --c-bore: #090808;
-  --c-ring: #7c7872;
-}
-
-.c3d-shadow {
+.cannon-2d-shadow {
   position: absolute;
-  bottom: 14px;
-  width: 72px;
-  height: 28px;
+  bottom: 4%;
+  width: 72%;
+  height: 16%;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(0, 0, 0, 0.52), transparent 72%);
-  transform: rotateX(72deg) translateZ(-22px);
-  filter: blur(4px);
+  background: rgba(0, 0, 0, 0.42);
+  filter: blur(5px);
 }
 
-@keyframes c3dTurretIdle {
-  0%   { transform: translateY(0px) rotateY(-12deg) rotateX(0deg); }
-  25%  { transform: translateY(-3px) rotateY(4deg) rotateX(2deg); }
-  50%  { transform: translateY(-5px) rotateY(16deg) rotateX(0deg); }
-  75%  { transform: translateY(-2px) rotateY(2deg) rotateX(-2deg); }
-  100% { transform: translateY(0px) rotateY(-12deg) rotateX(0deg); }
+@keyframes cannon2dIdleBob {
+  0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+  50% { transform: translateY(-4px) rotate(1.5deg); }
 }
 
-@keyframes c3dTurretReady {
-  0%, 100% { transform: translateY(-2px) rotateY(-10deg) scale(1.03); filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.78)); }
-  50% { transform: translateY(-7px) rotateY(12deg) scale(1.08); filter: drop-shadow(0 0 18px rgba(253, 224, 71, 0.95)); }
+@keyframes cannon2dReadyCharge {
+  0%, 100% { transform: translateY(-1px) scale(1.02) rotate(-2deg); filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.85)); }
+  50% { transform: translateY(-6px) scale(1.07) rotate(2deg); filter: drop-shadow(0 0 18px rgba(253, 224, 71, 0.95)); }
 }
 
-.c3d-rig {
+.cannon-2d-body {
   position: relative;
-  width: 100px;
-  height: 100px;
-  transform-style: preserve-3d;
-  animation: c3dTurretIdle 4.8s ease-in-out infinite;
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  animation: cannon2dIdleBob 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.48));
 }
 
-.c3d-scene.ready .c3d-rig {
-  animation: c3dTurretReady 1.35s ease-in-out infinite;
+.cannon-2d-stage.ready .cannon-2d-body {
+  animation: cannon2dReadyCharge 1.25s ease-in-out infinite;
 }
 
-.c3d-scene.broken .c3d-rig {
+.cannon-2d-stage.broken .cannon-2d-body {
   animation: none;
-  transform: rotateZ(-18deg) rotateY(-18deg) translateY(8px);
-  filter: grayscale(0.55) opacity(0.72);
+  filter: grayscale(0.75) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+  transform: rotate(-14deg) translateY(6px);
 }
 
-.c3d-box {
-  position: absolute;
-  left: 50%;
-  transform-style: preserve-3d;
+.cannon-2d-svg {
+  width: 100%;
+  height: 100%;
 }
 
-.c3d-face {
-  position: absolute;
-  box-sizing: border-box;
-  border: 1.5px solid var(--c-stroke);
-  backface-visibility: visible;
+@keyframes cannon2dBarrelRecoilIdle {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-2.4deg) translateX(-1px); }
 }
 
-/* 1. Rook Lower Plinth */
-.c3d-plinth {
-  bottom: 18px;
-  width: 58px;
-  height: 13px;
-  margin-left: -29px;
-}
-.c3d-plinth .front  { inset: 0; background: linear-gradient(180deg, var(--c-main), var(--c-side)); transform: translateZ(20px); border-radius: 2px; }
-.c3d-plinth .back   { inset: 0; background: var(--c-deep); transform: rotateY(180deg) translateZ(20px); }
-.c3d-plinth .left   { width: 40px; height: 13px; left: 9px; background: var(--c-dark); transform: rotateY(-90deg) translateZ(29px); }
-.c3d-plinth .right  { width: 40px; height: 13px; left: 9px; background: var(--c-side); transform: rotateY(90deg) translateZ(29px); }
-.c3d-plinth .top    { width: 58px; height: 40px; top: -20px; background: linear-gradient(135deg, var(--c-light), var(--c-side)); transform: rotateX(90deg) translateZ(0px); }
-.c3d-plinth .bottom { width: 58px; height: 40px; bottom: -20px; background: var(--c-deep); transform: rotateX(-90deg) translateZ(0px); }
-
-/* 2. Rook Tower Body */
-.c3d-tower {
-  bottom: 30px;
-  width: 44px;
-  height: 28px;
-  margin-left: -22px;
-}
-.c3d-tower .front  { inset: 0; background: linear-gradient(90deg, var(--c-light) 0%, var(--c-main) 50%, var(--c-side) 100%); transform: translateZ(16px); display: flex; justify-content: space-evenly; align-items: center; }
-.c3d-tower .back   { inset: 0; background: var(--c-dark); transform: rotateY(180deg) translateZ(16px); display: flex; justify-content: space-evenly; align-items: center; }
-.c3d-tower .left   { width: 32px; height: 28px; left: 6px; background: linear-gradient(180deg, var(--c-side), var(--c-dark)); transform: rotateY(-90deg) translateZ(22px); display: flex; justify-content: center; align-items: center; }
-.c3d-tower .right  { width: 32px; height: 28px; left: 6px; background: linear-gradient(180deg, var(--c-main), var(--c-side)); transform: rotateY(90deg) translateZ(22px); display: flex; justify-content: center; align-items: center; }
-.c3d-tower .top    { width: 44px; height: 32px; top: -16px; background: var(--c-light); transform: rotateX(90deg); }
-
-.c3d-slit {
-  width: 5px;
-  height: 11px;
-  border-radius: 2px;
-  background: var(--c-bore);
-  opacity: 0.72;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
-}
-
-/* 3. Rook Crown / Battlements */
-.c3d-crown {
-  bottom: 57px;
-  width: 54px;
-  height: 9px;
-  margin-left: -27px;
-}
-.c3d-crown .front { inset: 0; background: linear-gradient(180deg, var(--c-light), var(--c-main)); transform: translateZ(19px); }
-.c3d-crown .back  { inset: 0; background: var(--c-dark); transform: rotateY(180deg) translateZ(19px); }
-.c3d-crown .left  { width: 38px; height: 9px; left: 8px; background: var(--c-dark); transform: rotateY(-90deg) translateZ(27px); }
-.c3d-crown .right { width: 38px; height: 9px; left: 8px; background: var(--c-side); transform: rotateY(90deg) translateZ(27px); }
-.c3d-crown .top   { width: 54px; height: 38px; top: -19px; background: linear-gradient(135deg, var(--c-light), var(--c-side)); transform: rotateX(90deg); }
-
-.c3d-merlon {
-  position: absolute;
-  top: -7px;
-  width: 11px;
-  height: 7px;
-  background: var(--c-light);
-  border: 1.5px solid var(--c-stroke);
-  border-radius: 1px;
-}
-.c3d-merlon.m1 { left: 1px;  transform: translateZ(19px); }
-.c3d-merlon.m2 { right: 1px; transform: translateZ(19px); }
-.c3d-merlon.m3 { left: 1px;  background: var(--c-dark); transform: translateZ(-19px); }
-.c3d-merlon.m4 { right: 1px; background: var(--c-dark); transform: translateZ(-19px); }
-
-/* 4. Cannon Carriage Mount */
-.c3d-mount {
-  bottom: 65px;
-  width: 24px;
-  height: 11px;
-  margin-left: -12px;
-}
-.c3d-mount .front { inset: 0; background: var(--c-side); transform: translateZ(12px); border-radius: 2px; }
-.c3d-mount .back  { inset: 0; background: var(--c-deep); transform: rotateY(180deg) translateZ(12px); }
-.c3d-mount .left  { width: 24px; height: 11px; left: 0; background: var(--c-dark); transform: rotateY(-90deg) translateZ(12px); }
-.c3d-mount .right { width: 24px; height: 11px; left: 0; background: var(--c-main); transform: rotateY(90deg) translateZ(12px); }
-.c3d-mount .top   { width: 24px; height: 24px; top: -12px; background: var(--c-light); transform: rotateX(90deg); }
-
-/* 5. Volumetric 3D Cylindrical Cannon Barrel */
-@keyframes c3dBarrelAim {
-  0%, 100% { transform: rotateZ(-10deg) translateX(0px); }
-  50% { transform: rotateZ(-16deg) translateX(-1.5px); }
-}
-
-.c3d-barrel-pivot {
-  position: absolute;
-  left: 50%;
-  bottom: 70px;
-  width: 0;
-  height: 0;
-  transform-style: preserve-3d;
-  animation: c3dBarrelAim 3.1s ease-in-out infinite;
-}
-
-.c3d-barrel {
-  position: relative;
-  width: 56px;
-  height: 20px;
-  margin-left: -24px;
-  margin-top: -10px;
-  transform-style: preserve-3d;
-}
-
-.c3d-stave {
-  position: absolute;
-  left: 0;
-  top: 7px;
-  width: 56px;
-  height: 6px;
-  background: linear-gradient(180deg, var(--c-light) 0%, var(--c-main) 42%, var(--c-side) 100%);
-  border-top: 0.6px solid rgba(0, 0, 0, 0.16);
-  border-bottom: 0.6px solid rgba(0, 0, 0, 0.22);
-}
-
-.c3d-stave.ridge {
-  background: linear-gradient(180deg, var(--c-light) 0%, var(--c-ring) 55%, var(--c-dark) 100%);
-}
-
-/* Raised monochrome reinforcement bands */
-.c3d-ring {
-  position: absolute;
-  top: -1.5px;
-  width: 6px;
-  height: 23px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, var(--c-light), var(--c-side) 55%, var(--c-dark));
-  border: 1.5px solid var(--c-stroke);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
-}
-.c3d-ring.r-back  { left: 6px;  transform: translateZ(11px); }
-.c3d-ring.r-mid   { left: 26px; transform: translateZ(11px); }
-.c3d-ring.r-front { left: 48px; transform: translateZ(11px); }
-
-/* Muzzle opening facing right (toward main board) */
-.c3d-muzzle {
-  position: absolute;
-  right: -11px;
-  top: -2px;
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 35% 35%, var(--c-light), var(--c-side) 68%, var(--c-dark));
-  border: 2px solid var(--c-stroke);
-  transform: rotateY(90deg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.c3d-bore {
-  width: 12px;
-  height: 12px;
-  border-radius: 9999px;
-  background: var(--c-bore);
-  box-shadow: inset 0 0 4px #000;
-}
-
-.c3d-scene.ready .c3d-bore {
-  background: radial-gradient(circle, #fef08a 0%, #f97316 62%, #450a0a 100%);
-  box-shadow: 0 0 10px #fb923c;
-}
-
-/* Rear breech + fuse ember */
-.c3d-breech {
-  position: absolute;
-  left: -10px;
-  top: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 35% 35%, var(--c-light), var(--c-dark));
-  border: 2px solid var(--c-stroke);
-  transform: rotateY(-90deg);
-}
-
-.c3d-breech-knob {
-  position: absolute;
-  left: 5px;
-  top: 5px;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--c-main);
-  border: 1.5px solid var(--c-stroke);
-  transform: translateZ(4px);
+.cannon-2d-barrel {
+  transform-origin: 58px 36px;
+  animation: cannon2dBarrelRecoilIdle 2.6s ease-in-out infinite;
 }
 
 @keyframes cannonFuseFlicker {
-  0%, 100% { opacity: 1; transform: translateZ(8px) scale(1); }
-  50% { opacity: 0.45; transform: translateZ(8px) scale(1.45); }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.45); }
 }
 
-.c3d-fuse-spark {
+.cannon-fuse-spark {
+  transform-origin: 18px 17px;
+  animation: cannonFuseFlicker 0.55s ease-in-out infinite;
+}
+
+/* Invisible muzzle position anchor for exact meteor projectile origin */
+.cannon-muzzle-anchor {
   position: absolute;
-  left: -2px;
-  top: -7px;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: radial-gradient(circle, #fef08a, #f97316 68%, transparent);
-  box-shadow: 0 0 10px #fb923c, 0 0 18px #fde047;
-  animation: cannonFuseFlicker 0.52s ease-in-out infinite;
+  left: 84%;
+  top: 26%;
+  width: 4px;
+  height: 4px;
+  pointer-events: none;
 }
 
-.c3d-broken-x {
+/* === CANNON METEOR LAUNCH VFX (PORTAL) === */
+.vfx-cannon-muzzle-flash {
+  position: fixed;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #ffffff 0%, #fef08a 38%, #f97316 70%, transparent 100%);
+  box-shadow: 0 0 28px #fb923c, 0 0 54px #ef4444;
+  pointer-events: none;
+}
+
+.vfx-cannon-meteor-proj {
+  position: fixed;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+  z-index: 10002;
+}
+
+.vfx-cannon-meteor-core {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 56px;
-  font-weight: 900;
-  color: rgba(239, 68, 68, 0.85);
-  text-shadow: 0 0 12px rgba(0, 0, 0, 0.9);
-  transform: translateZ(26px);
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fef08a 32%, #f97316 64%, #991b1b 100%);
+  box-shadow: 0 0 20px #f97316, 0 0 38px #ef4444;
+}
+
+.vfx-cannon-meteor-tail {
+  position: absolute;
+  inset: -10px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(251, 146, 60, 0.72), rgba(220, 38, 38, 0.35) 55%, transparent 78%);
+  filter: blur(5px);
+}
+
+@keyframes vfxCannonReticlePulse {
+  0%, 100% { transform: scale(0.9); opacity: 0.72; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+.vfx-cannon-reticle {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2.5px dashed rgba(253, 224, 71, 0.92);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.65), inset 0 0 14px rgba(239, 68, 68, 0.35);
+  animation: vfxCannonReticlePulse 0.65s ease-in-out infinite;
 }
 
 .cannon-status-pill {
@@ -2683,7 +2485,7 @@ body,
     padding: 4px 0 8px;
     gap: 12px;
   }
-  .cannon-miniboard-3d {
+  .cannon-miniboard {
     width: 84px;
     height: 84px;
   }

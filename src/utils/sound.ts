@@ -215,6 +215,14 @@ class SoundManager {
     this.playSciFiSweep(520, 95, 0.52, 0.14);
   }
 
+  cannonFire() {
+    // Deep artillery boom + rising whistle as the meteor launches from the muzzle
+    this.playTone(135, 0.36, 'triangle', 0.32, 36);
+    this.playTone(82, 0.28, 'sawtooth', 0.18, 28);
+    this.playNoise(0.22, 2400, 320, 0.38);
+    this.playSciFiSweep(190, 680, 0.65, 0.11, 0.04);
+  }
+
   meteorImpact() {
     // Heavy grenade / artillery impact: sharp crack + deep sub-bass + rumbling debris
     this.playTone(110, 0.85, 'sine', 0.34, 24);

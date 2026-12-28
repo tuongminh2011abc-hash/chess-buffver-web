@@ -162,7 +162,7 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
     icon: '💣',
     shortDesc: 'Mỗi bên nhận 1 khẩu Pháo 3D (5 đạn, bắn mỗi 5 nước)',
     description:
-      'Xuất hiện bàn cờ nhỏ 2×2 bên trái với khẩu Pháo 3D cho cả hai đội (5 viên đạn). Cứ mỗi 5 nước của mỗi bên được bắn 1 phát chủ động (tốn lượt): tiêu diệt ngay 1 quân trên bàn (trừ Vua, Hậu, Xe) hoặc bắn vào ô trống để tạo hố cấm tương tự Thiên Phạt tồn tại 3 nước mỗi bên (6 nửa nước). Đến lượt 5 không bắn sẽ mất lượt bắn đó (không mất đạn), chờ 5 nước sau. Bắn hết 5 đạn pháo tự vỡ!',
+      'Xuất hiện bàn cờ nhỏ 2×2 bên trái với khẩu Pháo cho cả hai đội (5 viên đạn). Cứ mỗi 5 nước của mỗi bên được bắn 1 phát chủ động (tốn lượt): tiêu diệt ngay 1 quân trên bàn (trừ Vua, Hậu, Xe và quân dung hợp) hoặc bắn vào ô trống để tạo hố cấm tương tự Thiên Phạt tồn tại 3 nước mỗi bên (6 nửa nước). Đến lượt 5 không bắn sẽ mất lượt bắn đó (không mất đạn), chờ 5 nước sau. Bắn hết 5 đạn pháo tự vỡ!',
   },
 };
 

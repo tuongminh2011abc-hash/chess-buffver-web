@@ -278,13 +278,11 @@ export function canTargetWithCannon(board: Board, pos: Pos): boolean {
   if (!inBounds(pos.r, pos.c, size)) return false;
   const p = board[pos.r]?.[pos.c];
   if (!p) return true;
+  if (isFusedPiece(p)) return false;
   if (
     p.type === 'k' ||
     p.type === 'q' ||
-    p.type === 'r' ||
-    p.fusionTypes?.includes('k') ||
-    p.fusionTypes?.includes('q') ||
-    p.fusionTypes?.includes('r')
+    p.type === 'r'
   ) {
     return false;
   }
