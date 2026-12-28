@@ -190,7 +190,8 @@ export interface UltimateAnimEvent {
     | 'queen_immortal'
     | 'queen_frenzy'
     | 'void_banish'
-    | 'celestial_judgment';
+    | 'celestial_judgment'
+    | 'piece_fusion';
   color: Color;
   instantPromote?: {
     pawnPos: Pos;
@@ -215,6 +216,15 @@ export interface UltimateAnimEvent {
   };
   celestialJudgment?: {
     targetPos: Pos;
+  };
+  pieceFusion?: {
+    basePos: Pos;
+    materialPos: Pos;
+    baseType: PieceType;
+    materialType: PieceType;
+    resultType: PieceType;
+    resultTypes: PieceType[];
+    resultBishopColors?: ('light' | 'dark')[];
   };
 }
 

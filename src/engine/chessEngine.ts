@@ -194,7 +194,8 @@ export function getPieceTypes(piece: Piece): PieceType[] {
 /**
  * Fusion rules:
  * - Same color only, neither piece may be King.
- * - Queen may ONLY fuse with a Knight (and a Knight-only piece, or Q+N).
+ * - Cannot fuse 2 identical pieces or pieces that already share any movement type.
+ * - Queen may ONLY fuse with a Knight (and a Knight-only piece).
  */
 export function canFusePieces(p1: Piece | null | undefined, p2: Piece | null | undefined): boolean {
   if (!p1 || !p2) return false;
@@ -202,11 +203,10 @@ export function canFusePieces(p1: Piece | null | undefined, p2: Piece | null | u
   const t1 = getPieceTypes(p1);
   const t2 = getPieceTypes(p2);
   if (t1.includes('k') || t2.includes('k')) return false;
-  // Two Bishops cannot fuse together
-  if (t1.includes('b') && t2.includes('b')) return false;
+  // Cannot fuse 2 identical or overlapping piece types (e.g. p+p, n+n, b+b, r+r, (r+n)+r)
+  if (t1.some((t) => t2.includes(t))) return false;
   const p1HasQ = t1.includes('q');
   const p2HasQ = t2.includes('q');
-  if (p1HasQ && p2HasQ) return false;
   if (p1HasQ) {
     return t2.length === 1 && t2[0] === 'n';
   }
@@ -862,7 +862,7 @@ function boardHash(board: Board, turn: Color): string {
         row
           .map((p) =>
             p
-              ? `${p.color}${p.fusionTypes ? p.fusionTypes.join('+') : p.type}`
+              ? `${p.color}${p.fusionTypes ? [...p.fusionTypes].sort().join('+') : p.type}`
               : '.'
           )
           .join('')
@@ -1041,9 +1041,16 @@ export function executeMove(
     nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'knight_step');
   }
 
-  if (finalMove.usedPierce && finalMove.piece.type === 'b') {
+  if (
+    finalMove.usedPierce &&
+    (finalMove.buffTag === 'Tượng Bóng Tối' || finalMove.piece.type === 'b')
+  ) {
     nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'bishop_pierce');
-  } else if (finalMove.usedPierce && capturedPiece && finalMove.piece.type === 'r') {
+  } else if (
+    finalMove.usedPierce &&
+    capturedPiece &&
+    (finalMove.buffTag === 'Xe Xuyên Phá' || finalMove.piece.type === 'r')
+  ) {
     nextBuffs[attacker] = decrementBuffUse(nextBuffs[attacker], 'rook_pierce');
   }
 
@@ -2293,9 +2300,10 @@ export function executePieceFusion(
   if (!p1 || !p2 || p1.color !== state.turn || !canFusePieces(p1, p2)) return state;
 
   const nextBoard = cloneBoard(state.board);
+  const valueOrder: PieceType[] = ['q', 'r', 'b', 'n', 'p'];
   const mergedTypes = Array.from(
     new Set<PieceType>([...getPieceTypes(p1), ...getPieceTypes(p2)])
-  );
+  ).sort((a, b) => valueOrder.indexOf(a) - valueOrder.indexOf(b));
 
   // Compute bishop square color restriction(s) if either piece brings Bishop movement
   const bishopColors = new Set<'light' | 'dark'>();
@@ -2311,17 +2319,16 @@ export function executePieceFusion(
   addBishopColors(p2, materialPos);
 
   // Choose highest-value primary visual type for the fused piece icon
-  const valueOrder: PieceType[] = ['q', 'r', 'b', 'n', 'p'];
   const primaryType =
     valueOrder.find((t) => mergedTypes.includes(t)) ?? p1.type;
+  const resultBishopColors =
+    bishopColors.size > 0 ? Array.from(bishopColors) : undefined;
 
   nextBoard[basePos.r][basePos.c] = {
     ...p1,
     type: primaryType,
     fusionTypes: mergedTypes,
-    ...(bishopColors.size > 0
-      ? { fusionBishopColors: Array.from(bishopColors) }
-      : {}),
+    ...(resultBishopColors ? { fusionBishopColors: resultBishopColors } : {}),
   };
   nextBoard[materialPos.r][materialPos.c] = null;
 
@@ -2346,7 +2353,24 @@ export function executePieceFusion(
     null,
     { from: materialPos, to: basePos }
   );
-  return { ...res, castling };
+  return {
+    ...res,
+    castling,
+    lastUltimateAnim: {
+      id: `${Date.now()}_fusion_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'piece_fusion',
+      color: state.turn,
+      pieceFusion: {
+        basePos,
+        materialPos,
+        baseType: p1.type,
+        materialType: p2.type,
+        resultType: primaryType,
+        resultTypes: mergedTypes,
+        ...(resultBishopColors ? { resultBishopColors } : {}),
+      },
+    },
+  };
 }
 
 // === ACTIVE SKILL REGISTRY ADAPTERS (SINGLE SOURCE OF TRUTH) ===

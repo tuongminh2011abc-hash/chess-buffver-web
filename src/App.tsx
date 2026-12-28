@@ -243,6 +243,11 @@ export function App() {
     } else if (anim.type === 'celestial_judgment') {
       duration = 1550;
       sound.meteorImpact();
+    } else if (anim.type === 'piece_fusion') {
+      duration = 2100;
+      sound.magicCircle();
+      setTimeout(() => sound.sacrificeShatter(), 760);
+      setTimeout(() => sound.queenTransform(), 1080);
     }
 
     const t = setTimeout(() => setActiveUltimateAnim(null), duration);
@@ -1342,7 +1347,6 @@ export function App() {
         if (step === 1) {
           setActiveBuffTarget({ instanceId, def, step: 2, firstPos: pos });
         } else if (step === 2 && firstPos) {
-          sound.queenTransform();
           applyGameTransition(executePieceFusion(game, instanceId, firstPos, pos));
           triggerToast('🧬 Đã dung hợp 2 quân cờ thành công!');
         }

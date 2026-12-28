@@ -1959,6 +1959,153 @@ body,
   animation: vfxMeteorTrail 1.5s cubic-bezier(0.22, 1, 0.36, 1) 0.04s forwards;
 }
 
+/* === PIECE FUSION VFX (Quantum-Alchemy DNA Convergence) === */
+.vfx-banner.fusion {
+  border-color: rgba(34, 211, 238, 0.85);
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.94), rgba(15, 23, 42, 0.95) 55%, rgba(8, 145, 178, 0.92));
+  box-shadow: 0 10px 34px rgba(168, 85, 247, 0.45), 0 0 26px rgba(34, 211, 238, 0.35);
+}
+
+.vfx-banner.fusion .vfx-banner-title {
+  background: linear-gradient(90deg, #67e8f9, #e879f9, #fde047);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes vfxFusionBeamDraw {
+  0% { stroke-dashoffset: 140; opacity: 0; }
+  18% { opacity: 1; }
+  62% { stroke-dashoffset: 0; opacity: 1; }
+  85% { opacity: 0.75; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+.vfx-fusion-beam {
+  animation: vfxFusionBeamDraw 1.25s cubic-bezier(0.25, 0.9, 0.3, 1) forwards;
+}
+
+.vfx-fusion-beam.delay {
+  animation-delay: 0.08s;
+}
+
+.vfx-fusion-beam.core {
+  animation-delay: 0.14s;
+  animation-duration: 1.05s;
+}
+
+@keyframes vfxFusionSpinCW {
+  0% { transform: scale(0.35) rotate(0deg); opacity: 0; }
+  25% { transform: scale(1.05) rotate(120deg); opacity: 1; }
+  58% { transform: scale(0.95) rotate(280deg); opacity: 1; }
+  82% { transform: scale(1.22) rotate(420deg); opacity: 0.5; }
+  100% { transform: scale(1.4) rotate(500deg); opacity: 0; }
+}
+
+@keyframes vfxFusionSpinCCW {
+  0% { transform: scale(0.25) rotate(0deg); opacity: 0; }
+  30% { transform: scale(1.1) rotate(-150deg); opacity: 1; }
+  62% { transform: scale(0.88) rotate(-320deg); opacity: 1; }
+  85% { transform: scale(1.28) rotate(-460deg); opacity: 0.45; }
+  100% { transform: scale(1.48) rotate(-540deg); opacity: 0; }
+}
+
+.vfx-fusion-ring-cw {
+  animation: vfxFusionSpinCW 1.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vfx-fusion-ring-ccw {
+  animation: vfxFusionSpinCCW 1.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vfxFusionOriginRing {
+  0% { transform: scale(0.6); opacity: 0.95; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+.vfx-fusion-origin-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3px solid #e879f9;
+  background: rgba(168, 85, 247, 0.25);
+  box-shadow: 0 0 22px rgba(232, 121, 249, 0.85);
+  animation: vfxFusionOriginRing 0.85s ease-out forwards;
+}
+
+@keyframes vfxFusionFly {
+  0% { transform: translate(0, 0) scale(1) rotate(0deg); opacity: 1; filter: drop-shadow(0 0 12px #e879f9); }
+  22% { transform: translate(0, -10%) scale(1.16) rotate(-12deg); opacity: 1; filter: drop-shadow(0 0 22px #22d3ee) brightness(1.4); }
+  78% { transform: translate(var(--fly-dx), var(--fly-dy)) scale(0.68) rotate(360deg); opacity: 0.95; filter: drop-shadow(0 0 28px #fde047) brightness(2); }
+  100% { transform: translate(var(--fly-dx), var(--fly-dy)) scale(0.1) rotate(540deg); opacity: 0; }
+}
+
+.vfx-fusion-fly {
+  animation: vfxFusionFly 1.04s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+
+@keyframes vfxFusionBaseCharge {
+  0% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.12); filter: brightness(1.45); }
+  100% { transform: scale(0.92); filter: brightness(2.2); }
+}
+
+.vfx-fusion-base-charge {
+  animation: vfxFusionBaseCharge 1.04s ease-in-out forwards;
+}
+
+@keyframes vfxFusionMorphed {
+  0% { transform: scale(0.35); opacity: 0.4; filter: brightness(3); }
+  36% { transform: scale(1.38); opacity: 1; filter: brightness(1.75); }
+  66% { transform: scale(0.98); opacity: 1; filter: brightness(1.15); }
+  100% { transform: scale(1.06); opacity: 1; filter: brightness(1); }
+}
+
+.vfx-fusion-morphed {
+  animation: vfxFusionMorphed 0.98s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vfxFusionFlash {
+  0%, 48% { transform: scale(0.2); opacity: 0; }
+  54% { transform: scale(1.55); opacity: 0.95; }
+  72% { transform: scale(2.15); opacity: 0.35; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+
+.vfx-fusion-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.96) 0%, rgba(103, 232, 249, 0.85) 38%, rgba(168, 85, 247, 0.55) 70%, transparent 100%);
+  filter: blur(8px);
+  animation: vfxFusionFlash 1.95s ease-out forwards;
+}
+
+@keyframes vfxFusionShockwave {
+  0%, 48% { transform: scale(0.3); opacity: 0; }
+  52% { transform: scale(0.5); opacity: 1; }
+  100% { transform: scale(2.75); opacity: 0; }
+}
+
+.vfx-fusion-shockwave {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 3.5px solid #22d3ee;
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.85), inset 0 0 18px rgba(168, 85, 247, 0.75);
+  animation: vfxFusionShockwave 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vfx-radial-spark.fusion-cyan {
+  background: #67e8f9;
+  box-shadow: 0 0 10px #22d3ee, 0 0 18px #67e8f9;
+}
+
+.vfx-radial-spark.fusion-violet {
+  background: #f0abfc;
+  box-shadow: 0 0 10px #a855f7, 0 0 18px #e879f9;
+}
+
 .vfx-meteor-trail-2 {
   position: absolute;
   width: 46px;

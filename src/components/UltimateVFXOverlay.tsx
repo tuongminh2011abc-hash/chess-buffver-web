@@ -58,6 +58,11 @@ const BANNER_META: Record<
     subtitle: 'Lôi đình giáng thế — Tiêu diệt mục tiêu!',
     variant: 'meteor',
   },
+  piece_fusion: {
+    title: '🧬 DUNG HỢP',
+    subtitle: 'Hợp thể năng lượng — Quân cờ tiến hóa!',
+    variant: 'fusion',
+  },
 };
 
 const IMPACT_PARTICLES = Array.from({ length: 20 }, (_, i) => {
@@ -325,13 +330,19 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
 }) => {
   const banner = BANNER_META[event.type];
   const [morphedToQueen, setMorphedToQueen] = useState(false);
+  const [morphedFusion, setMorphedFusion] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const [boardRect, setBoardRect] = useState<DOMRect | null>(null);
 
   useEffect(() => {
     setMorphedToQueen(false);
+    setMorphedFusion(false);
     if (event.type === 'instant_promote') {
       const t = setTimeout(() => setMorphedToQueen(true), 1200);
+      return () => clearTimeout(t);
+    }
+    if (event.type === 'piece_fusion') {
+      const t = setTimeout(() => setMorphedFusion(true), 1040);
       return () => clearTimeout(t);
     }
   }, [event.id, event.type]);
@@ -896,6 +907,208 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                 </div>,
                 document.body
               )}
+          </>
+        );
+      })()}
+
+      {/* 8. PIECE FUSION — Quantum-Alchemy DNA Convergence & Evolution */}
+      {event.type === 'piece_fusion' && event.pieceFusion && (() => {
+        const pf = event.pieceFusion;
+        const base = toBoardPercent(pf.basePos, flipped, boardSize);
+        const mat = toBoardPercent(pf.materialPos, flipped, boardSize);
+        const dx = base.x - mat.x;
+        const dy = base.y - mat.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const curveAmp = Math.min(14, Math.max(5.5, len * 0.28));
+        const mx = (mat.x + base.x) / 2;
+        const my = (mat.y + base.y) / 2;
+        const helixPath1 = `M ${mat.x} ${mat.y} Q ${mx + nx * curveAmp} ${my + ny * curveAmp} ${base.x} ${base.y}`;
+        const helixPath2 = `M ${mat.x} ${mat.y} Q ${mx - nx * curveAmp} ${my - ny * curveAmp} ${base.x} ${base.y}`;
+        const cellPct = 100 / boardSize;
+        const flyDx = `${dx / cellPct * 100}%`;
+        const flyDy = `${dy / cellPct * 100}%`;
+
+        return (
+          <>
+            {/* Twin DNA energy ribbons + core laser tether */}
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="vfx-svg-full">
+              <defs>
+                <linearGradient id="fusion-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#a855f7" />
+                  <stop offset="50%" stopColor="#22d3ee" />
+                  <stop offset="100%" stopColor="#fde047" />
+                </linearGradient>
+                <linearGradient id="fusion-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#22d3ee" />
+                  <stop offset="50%" stopColor="#e879f9" />
+                  <stop offset="100%" stopColor="#67e8f9" />
+                </linearGradient>
+                <filter id="fusion-glow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="0.9" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <g filter="url(#fusion-glow)">
+                <path
+                  d={helixPath1}
+                  fill="none"
+                  stroke="url(#fusion-grad-1)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeDasharray="140"
+                  className="vfx-fusion-beam"
+                />
+                <path
+                  d={helixPath2}
+                  fill="none"
+                  stroke="url(#fusion-grad-2)"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeDasharray="140"
+                  className="vfx-fusion-beam delay"
+                />
+                <line
+                  x1={mat.x}
+                  y1={mat.y}
+                  x2={base.x}
+                  y2={base.y}
+                  stroke="#f8fafc"
+                  strokeWidth="0.55"
+                  strokeDasharray="140"
+                  className="vfx-fusion-beam core"
+                />
+              </g>
+            </svg>
+
+            {/* Counter-rotating Quantum-Alchemy Nexus around base square */}
+            <div
+              style={{
+                left: `${base.x}%`,
+                top: `${base.y}%`,
+                width: `${cellPct * 2.8}%`,
+                height: `${cellPct * 2.8}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="vfx-abs-center"
+            >
+              <svg
+                viewBox="0 0 240 240"
+                className="vfx-fusion-ring-cw"
+                style={{ width: '100%', height: '100%', filter: 'drop-shadow(0 0 18px rgba(34,211,238,0.9))' }}
+              >
+                <circle cx="120" cy="120" r="108" fill="rgba(168,85,247,0.08)" stroke="#22d3ee" strokeWidth="3.2" strokeDasharray="18 8 4 8" />
+                <circle cx="120" cy="120" r="92" fill="none" stroke="#a855f7" strokeWidth="2.2" strokeDasharray="10 6" />
+                <polygon points="120,24 203,72 203,168 120,216 37,168 37,72" fill="none" stroke="#67e8f9" strokeWidth="2.2" opacity="0.92" />
+                {[0, 60, 120, 180, 240, 300].map((deg) => {
+                  const rad = (deg * Math.PI) / 180;
+                  return (
+                    <circle
+                      key={deg}
+                      cx={120 + Math.cos(rad) * 96}
+                      cy={120 + Math.sin(rad) * 96}
+                      r="5.5"
+                      fill="#e879f9"
+                      stroke="#22d3ee"
+                      strokeWidth="1.8"
+                    />
+                  );
+                })}
+              </svg>
+              <svg
+                viewBox="0 0 240 240"
+                className="vfx-fusion-ring-ccw"
+                style={{ position: 'absolute', width: '74%', height: '74%', filter: 'drop-shadow(0 0 14px rgba(168,85,247,0.95))' }}
+              >
+                <circle cx="120" cy="120" r="94" fill="rgba(34,211,238,0.09)" stroke="#e879f9" strokeWidth="2.6" strokeDasharray="8 6" />
+                <polygon points="120,26 201,167 39,167" fill="none" stroke="#fde047" strokeWidth="2.2" opacity="0.85" />
+                <polygon points="120,214 201,73 39,73" fill="none" stroke="#22d3ee" strokeWidth="2.2" opacity="0.85" />
+                <circle cx="120" cy="120" r="38" fill="rgba(250,204,21,0.18)" stroke="#ffffff" strokeWidth="2.2" />
+              </svg>
+            </div>
+
+            {/* Material square departure pulse */}
+            <div
+              style={{
+                left: `${mat.x}%`,
+                top: `${mat.y}%`,
+                width: `${cellPct}%`,
+                height: `${cellPct}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="vfx-abs-center"
+            >
+              <div className="vfx-fusion-origin-ring" />
+            </div>
+
+            {/* Material piece flying & dissolving into the base square */}
+            <div
+              style={
+                {
+                  left: `${mat.x}%`,
+                  top: `${mat.y}%`,
+                  width: `${cellPct}%`,
+                  height: `${cellPct}%`,
+                  transform: 'translate(-50%, -50%)',
+                  '--fly-dx': flyDx,
+                  '--fly-dy': flyDy,
+                } as React.CSSProperties
+              }
+              className="vfx-abs-center"
+            >
+              <div className="vfx-piece-box vfx-fusion-fly">
+                <ChessPieceSvg type={pf.materialType} color={event.color} />
+              </div>
+            </div>
+
+            {/* Base square shockwave burst, radial sparks & evolving fused piece */}
+            <div
+              style={{
+                left: `${base.x}%`,
+                top: `${base.y}%`,
+                width: `${cellPct * 1.35}%`,
+                height: `${cellPct * 1.35}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="vfx-abs-center"
+            >
+              <div className="vfx-fusion-flash" />
+              <div className="vfx-fusion-shockwave" />
+              {RADIAL_SPARKS_12.map((sp, i) => (
+                <span
+                  key={i}
+                  className={`vfx-radial-spark ${i % 2 === 0 ? 'fusion-cyan' : 'fusion-violet'}`}
+                  style={
+                    {
+                      '--px': sp.px,
+                      '--py': sp.py,
+                      width: sp.size,
+                      height: sp.size,
+                      animationDelay: '1.0s',
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+              <div
+                className={`vfx-piece-box ${morphedFusion ? 'vfx-fusion-morphed' : 'vfx-fusion-base-charge'}`}
+                style={{
+                  filter: morphedFusion
+                    ? 'drop-shadow(0 0 22px rgba(34,211,238,1)) drop-shadow(0 0 12px rgba(168,85,247,0.95))'
+                    : 'drop-shadow(0 0 16px rgba(168,85,247,0.9))',
+                }}
+              >
+                <ChessPieceSvg
+                  type={morphedFusion ? pf.resultType : pf.baseType}
+                  color={event.color}
+                  fusionTypes={morphedFusion ? pf.resultTypes : undefined}
+                  fusionBishopColors={morphedFusion ? pf.resultBishopColors : undefined}
+                />
+              </div>
+            </div>
           </>
         );
       })()}

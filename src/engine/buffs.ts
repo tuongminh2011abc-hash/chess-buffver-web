@@ -512,9 +512,9 @@ export const BUFF_CATALOG: Record<BuffId, BuffDef> = {
     tier: 'special',
     kind: 'active',
     costsTurn: true,
-    shortDesc: 'Dung hợp 2 quân đồng minh (trừ Vua; Hậu chỉ ghép Mã)',
+    shortDesc: 'Dung hợp 2 quân khác loại (trừ Vua; Hậu chỉ ghép Mã)',
     description:
-      'Chủ động (Tốn lượt, độc quyền Event): Chọn 2 quân đồng minh bất kỳ (trừ Vua) để hợp thể thành 1 quân tại vị trí quân thứ nhất. Quân dung hợp sở hữu mọi nước đi của cả 2 quân, nhưng không được nhập thành và không được phong cấp. Hậu chỉ được phép dung hợp với Mã. Nếu dung hợp với Tượng đang đứng ô trắng/đen, quân đó chỉ đi chéo được khi đang đứng trên ô cùng màu đó.',
+      'Chủ động (Tốn lượt, độc quyền Event): Chọn 2 quân đồng minh khác loại (không thể dung hợp 2 quân giống nhau/trùng loại, trừ Vua) để hợp thể thành 1 quân tại vị trí quân thứ nhất. Quân dung hợp sở hữu mọi nước đi của cả 2 quân, nhưng không được nhập thành và không được phong cấp. Hậu chỉ được phép dung hợp với Mã. Nếu dung hợp với Tượng đang đứng ô trắng/đen, quân đó chỉ đi chéo được khi đang đứng trên ô cùng màu đó.',
     icon: '🧬',
   },
 };

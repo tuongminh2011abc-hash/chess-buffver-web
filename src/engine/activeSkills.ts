@@ -1145,7 +1145,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
           if (p2 && ctx.canFusePieces(p1, p2)) return null;
         }
       }
-      return '⚠️ Cần ít nhất 2 quân đồng minh hợp lệ để Dung Hợp (trừ Vua; Hậu chỉ ghép với Mã)!';
+      return '⚠️ Cần ít nhất 2 quân đồng minh khác loại để Dung Hợp (không trùng loại, trừ Vua; Hậu chỉ ghép với Mã)!';
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
       const allies = findPositions(
