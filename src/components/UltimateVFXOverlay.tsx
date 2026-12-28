@@ -331,8 +331,11 @@ function DetailedImpactCrackSvg({ variant }: { variant: 'meteor' | 'lightning' }
 const CannonMeteorProjectile: React.FC<{
   color: Color;
   targetPx: { x: number; y: number };
-}> = ({ color, targetPx }) => {
+  onImpact: () => void;
+}> = ({ color, targetPx, onImpact }) => {
   const projRef = useRef<HTMLDivElement>(null);
+  const g1Ref = useRef<HTMLDivElement>(null);
+  const g2Ref = useRef<HTMLDivElement>(null);
   const flashRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -340,61 +343,192 @@ const CannonMeteorProjectile: React.FC<{
     if (!el) return;
     const muzzleEl = document.querySelector(`[data-cannon-muzzle="${color}"]`);
     const muzzleRect = muzzleEl?.getBoundingClientRect();
-    const startX = muzzleRect
+    const x0 = muzzleRect
       ? muzzleRect.left + muzzleRect.width / 2
-      : Math.max(60, targetPx.x - 260);
-    const startY = muzzleRect
+      : Math.max(60, targetPx.x - 280);
+    const y0 = muzzleRect
       ? muzzleRect.top + muzzleRect.height / 2
       : targetPx.y;
+    const x2 = targetPx.x;
+    const y2 = targetPx.y;
 
-    // Peak high above both start and target for a dramatic slow mortar/meteor arc
-    const apexX = startX + (targetPx.x - startX) * 0.42;
-    const apexY = Math.max(28, Math.min(startY, targetPx.y) - 210);
-    const midRiseX = startX + (apexX - startX) * 0.55;
-    const midRiseY = startY + (apexY - startY) * 0.68;
-    const midFallX = apexX + (targetPx.x - apexX) * 0.58;
-    const midFallY = apexY + (targetPx.y - apexY) * 0.45;
+    // Quadratic Bezier control point placed high in the sky for a smooth real-world ballistic parabola
+    const peakLift = Math.max(240, Math.abs(x2 - x0) * 0.72);
+    const cx = x0 + (x2 - x0) * 0.48;
+    const cy = Math.min(y0, y2) - peakLift;
+
+    const evalPoint = (u: number) => {
+      const inv = 1 - u;
+      const x = inv * inv * x0 + 2 * inv * u * cx + u * u * x2;
+      const y = inv * inv * y0 + 2 * inv * u * cy + u * u * y2;
+      // Exact derivative for tangent angle (meteor rock points forward along velocity vector)
+      const dx = 2 * inv * (cx - x0) + 2 * u * (x2 - cx);
+      const dy = 2 * inv * (cy - y0) + 2 * u * (y2 - cy);
+      // DetailedMeteorSvg naturally flies toward bottom-left (~135deg), so offset by -135deg
+      const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI - 135;
+      return { x, y, angleDeg };
+    };
+
+    // Gravity-inspired time curve: fast launch -> hang near apex -> steady controlled descent to target
+    const warpTime = (t: number) => {
+      if (t < 0.48) {
+        const p = t / 0.48;
+        return 0.5 * (1 - Math.pow(1 - p, 2.2));
+      }
+      const p = (t - 0.48) / 0.52;
+      return 0.5 + 0.5 * (1 - Math.pow(1 - p, 1.35));
+    };
 
     if (flashRef.current) {
-      flashRef.current.style.left = `${startX}px`;
-      flashRef.current.style.top = `${startY}px`;
+      flashRef.current.style.left = `${x0}px`;
+      flashRef.current.style.top = `${y0}px`;
       flashRef.current.animate(
         [
           { transform: 'translate(-50%, -50%) scale(0.35)', opacity: 1 },
-          { transform: 'translate(-50%, -50%) scale(2.1)', opacity: 0.75, offset: 0.35 },
+          { transform: 'translate(-50%, -50%) scale(2.0)', opacity: 0.78, offset: 0.35 },
           { transform: 'translate(-50%, -50%) scale(2.8)', opacity: 0 },
         ],
         { duration: 420, easing: 'ease-out', fill: 'forwards' }
       );
     }
 
-    const anim = el.animate(
-      [
-        { left: `${startX}px`, top: `${startY}px`, transform: 'translate(-50%, -50%) scale(0.6)', opacity: 1 },
-        { left: `${midRiseX}px`, top: `${midRiseY}px`, transform: 'translate(-50%, -50%) scale(1.05)', opacity: 1, offset: 0.24 },
-        { left: `${apexX}px`, top: `${apexY}px`, transform: 'translate(-50%, -50%) scale(1.42)', opacity: 1, offset: 0.46 },
-        { left: `${midFallX}px`, top: `${midFallY}px`, transform: 'translate(-50%, -50%) scale(1.18)', opacity: 1, offset: 0.76 },
-        { left: `${targetPx.x}px`, top: `${targetPx.y}px`, transform: 'translate(-50%, -50%) scale(0.95)', opacity: 1, offset: 0.96 },
-        { left: `${targetPx.x}px`, top: `${targetPx.y}px`, transform: 'translate(-50%, -50%) scale(0.2)', opacity: 0 },
-      ],
-      {
-        duration: 1440,
-        easing: 'cubic-bezier(0.35, 0.02, 0.45, 0.98)',
-        fill: 'forwards',
+    const duration = 1480;
+    const startTime = performance.now();
+    let rafId = 0;
+    let didImpact = false;
+
+    const place = (node: HTMLDivElement | null, u: number, scaleBase: number, alpha: number) => {
+      if (!node) return;
+      const pt = evalPoint(Math.max(0, Math.min(1, u)));
+      const arcScale = scaleBase * (0.72 + Math.sin(u * Math.PI) * 0.42);
+      node.style.left = `${pt.x}px`;
+      node.style.top = `${pt.y}px`;
+      node.style.opacity = `${alpha}`;
+      node.style.transform = `translate(-50%, -50%) rotate(${pt.angleDeg.toFixed(1)}deg) scale(${arcScale.toFixed(3)})`;
+    };
+
+    const tick = (now: number) => {
+      const rawT = Math.min(1, (now - startTime) / duration);
+      const u = warpTime(rawT);
+      place(el, u, 0.92, rawT >= 0.98 ? 0 : 1);
+      place(g1Ref.current, Math.max(0, u - 0.045), 0.76, rawT < 0.06 || rawT >= 0.96 ? 0 : 0.48);
+      place(g2Ref.current, Math.max(0, u - 0.095), 0.62, rawT < 0.1 || rawT >= 0.94 ? 0 : 0.25);
+
+      if (rawT < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else if (!didImpact) {
+        didImpact = true;
+        onImpact();
       }
-    );
-    return () => anim.cancel();
-  }, [color, targetPx.x, targetPx.y]);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [color, targetPx.x, targetPx.y, onImpact]);
 
   return createPortal(
     <div className="vfx-portal-root">
       <div ref={flashRef} className="vfx-cannon-muzzle-flash" />
-      <div ref={projRef} className="vfx-cannon-meteor-proj">
-        <div className="vfx-cannon-meteor-tail" />
-        <div className="vfx-cannon-meteor-core" />
+      <div ref={g2Ref} className="vfx-cannon-meteor-model" style={{ opacity: 0 }}>
+        <DetailedMeteorSvg isGhost ghostIdx={92} />
+      </div>
+      <div ref={g1Ref} className="vfx-cannon-meteor-model" style={{ opacity: 0 }}>
+        <DetailedMeteorSvg isGhost ghostIdx={91} />
+      </div>
+      <div ref={projRef} className="vfx-cannon-meteor-model">
+        <DetailedMeteorSvg ghostIdx={90} />
       </div>
     </div>,
     document.body
+  );
+};
+
+const CannonStrikeVFX: React.FC<{
+  color: Color;
+  targetPos: Pos;
+  flipped: boolean;
+  boardSize: number;
+  boardRect: DOMRect | null;
+}> = ({ color, targetPos, flipped, boardSize, boardRect }) => {
+  const [impacted, setImpacted] = useState(false);
+  const handleImpact = React.useCallback(() => setImpacted(true), []);
+  const target = toBoardPercent(targetPos, flipped, boardSize);
+  const cellPct = 100 / boardSize;
+  const targetPx = boardRect
+    ? {
+        x: boardRect.left + (boardRect.width * target.x) / 100,
+        y: boardRect.top + (boardRect.height * target.y) / 100,
+      }
+    : null;
+
+  return (
+    <>
+      {/* Lock reticle matching meteor_strike while projectile is airborne */}
+      <div
+        style={{
+          left: `${target.x}%`,
+          top: `${target.y}%`,
+          width: `${cellPct * 3.1}%`,
+          height: `${cellPct * 3.1}%`,
+          transform: 'translate(-50%, -50%)',
+        }}
+        className="vfx-abs-center"
+      >
+        <svg viewBox="0 0 120 120" className="vfx-meteor-lock-reticle">
+          <circle cx="60" cy="60" r="34" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="2.5" strokeDasharray="8 5" />
+          <circle cx="60" cy="60" r="18" fill="none" stroke="#fde047" strokeWidth="1.8" />
+          <path d="M60 16 L60 32 M60 88 L60 104 M16 60 L32 60 M88 60 L104 60" stroke="#fb923c" strokeWidth="2.8" strokeLinecap="round" />
+        </svg>
+
+        {/* Full meteor_strike explosion rendered right when the meteor hits */}
+        {impacted && (
+          <>
+            <div className="vfx-meteor-impact-flash" style={{ animationDelay: '0s' }} />
+            <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ animationDelay: '0s' }} />
+            <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ animationDelay: '0.06s' }} />
+            {IMPACT_PARTICLES.map((pt, i) => (
+              <span
+                key={i}
+                className={`vfx-impact-particle ${pt.isHot ? 'hot' : 'rock'}`}
+                style={
+                  {
+                    '--px': pt.px,
+                    '--py': pt.py,
+                    '--prot': pt.prot,
+                    width: pt.psize,
+                    height: pt.psize,
+                    animationDelay: pt.pdelay,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+            {RISING_EMBERS.map((em, i) => (
+              <span
+                key={i}
+                className="vfx-rising-ember"
+                style={
+                  {
+                    left: em.left,
+                    top: em.top,
+                    width: em.size,
+                    height: em.size,
+                    '--dx': em.dx,
+                    animationDelay: `${Math.max(0, parseFloat(em.delay) - 0.7)}s`,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+            <div style={{ position: 'relative', width: '52%', height: '52%' }}>
+              <DetailedImpactCrackSvg variant="meteor" />
+            </div>
+          </>
+        )}
+      </div>
+
+      {targetPx && (
+        <CannonMeteorProjectile color={color} targetPx={targetPx} onImpact={handleImpact} />
+      )}
+    </>
   );
 };
 
@@ -1227,70 +1361,17 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
           </>
         );
       })()}
-      {/* 9. CANNON STRIKE — Meteor launched from muzzle, arcs high, falls accurately onto target */}
-      {event.type === 'cannon_strike' && event.cannonStrike && (() => {
-        const target = toBoardPercent(event.cannonStrike.targetPos, flipped, boardSize);
-        const cellPct = 100 / boardSize;
-        const targetPx = boardRect
-          ? {
-              x: boardRect.left + (boardRect.width * target.x) / 100,
-              y: boardRect.top + (boardRect.height * target.y) / 100,
-            }
-          : null;
-        return (
-          <>
-            {/* Target reticle pulsing while the meteor is in flight */}
-            <div
-              style={{
-                left: `${target.x}%`,
-                top: `${target.y}%`,
-                width: `${cellPct * 1.15}%`,
-                height: `${cellPct * 1.15}%`,
-                transform: 'translate(-50%, -50%)',
-              }}
-              className="vfx-abs-center"
-            >
-              <div className="vfx-cannon-reticle" />
-            </div>
-
-            {/* Impact explosion timed to the exact landing moment (~1380ms) */}
-            <div
-              style={{
-                left: `${target.x}%`,
-                top: `${target.y}%`,
-                width: `${cellPct * 2.0}%`,
-                height: `${cellPct * 2.0}%`,
-                transform: 'translate(-50%, -50%)',
-              }}
-              className="vfx-abs-center"
-            >
-              <div className="vfx-meteor-ring vfx-promote-burst" style={{ animationDelay: '1.34s' }} />
-              <div className="vfx-cannon-crater-glow" style={{ animationDelay: '1.34s' }} />
-              {IMPACT_PARTICLES.slice(0, 14).map((p, i) => (
-                <span
-                  key={i}
-                  className={`vfx-impact-particle ${p.isHot ? 'hot' : 'ember'}`}
-                  style={
-                    {
-                      '--px': p.px,
-                      '--py': p.py,
-                      '--prot': p.prot,
-                      width: p.psize,
-                      height: p.psize,
-                      animationDelay: '1.35s',
-                    } as React.CSSProperties
-                  }
-                />
-              ))}
-            </div>
-
-            {/* Portal meteor flying from the cannon muzzle to the exact target square */}
-            {targetPx && (
-              <CannonMeteorProjectile color={event.color} targetPx={targetPx} />
-            )}
-          </>
-        );
-      })()}
+      {/* 9. CANNON STRIKE — Real ballistic parabola meteor using meteor_strike model & explosion */}
+      {event.type === 'cannon_strike' && event.cannonStrike && (
+        <CannonStrikeVFX
+          key={event.id}
+          color={event.color}
+          targetPos={event.cannonStrike.targetPos}
+          flipped={flipped}
+          boardSize={boardSize}
+          boardRect={boardRect}
+        />
+      )}
     </div>
   );
 });

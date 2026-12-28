@@ -2544,11 +2544,13 @@ export function executeCannonStrike(
   };
 
   let nextSanctified = state.sanctifiedSquares ? [...state.sanctifiedSquares] : [];
-  if (victim) {
+  const isAlly = !!victim && victim.color === color;
+  const destroyedEnemy = !!victim && !isAlly;
+  if (destroyedEnemy) {
     nextBoard[target.r][target.c] = null;
-    nextCapturedBy[color].push(victim.type);
+    nextCapturedBy[color].push(victim!.type);
   } else {
-    // Crater lasts 3 moves per side (6 plies), same blocking effect as Thiên Phạt
+    // Empty square OR ally piece: create a protective Thiên Phạt-like crater lasting 3 moves per side (6 plies)
     nextSanctified = nextSanctified.filter((sq) => !(sq.r === target.r && sq.c === target.c));
     nextSanctified.push({ r: target.r, c: target.c, owner: color, pliesLeft: 6 });
   }
@@ -2563,12 +2565,14 @@ export function executeCannonStrike(
     nextBoard,
     state.buffs,
     nextCapturedBy,
-    victim
+    destroyedEnemy
       ? `[Pháo bắn ${posToAlgebraic(target, size)}!]`
+      : isAlly
+      ? `[Pháo bảo hộ ${posToAlgebraic(target, size)}]`
       : `[Pháo tạo hố ${posToAlgebraic(target, size)}]`,
     'Pháo Đài 2×2',
     true,
-    victim,
+    destroyedEnemy ? victim : null,
     { from: target, to: target }
   );
 
@@ -2583,7 +2587,7 @@ export function executeCannonStrike(
       color,
       cannonStrike: {
         targetPos: target,
-        destroyed: !!victim,
+        destroyed: destroyedEnemy,
       },
     },
   };

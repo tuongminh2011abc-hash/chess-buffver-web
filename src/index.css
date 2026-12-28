@@ -2419,28 +2419,14 @@ body,
   pointer-events: none;
 }
 
-.vfx-cannon-meteor-proj {
+.vfx-cannon-meteor-model {
   position: fixed;
-  width: 34px;
-  height: 34px;
+  width: 96px;
+  height: 96px;
   pointer-events: none;
   z-index: 10002;
-}
-
-.vfx-cannon-meteor-core {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 32% 28%, #ffffff 0%, #fef08a 32%, #f97316 64%, #991b1b 100%);
-  box-shadow: 0 0 20px #f97316, 0 0 38px #ef4444;
-}
-
-.vfx-cannon-meteor-tail {
-  position: absolute;
-  inset: -10px;
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(251, 146, 60, 0.72), rgba(220, 38, 38, 0.35) 55%, transparent 78%);
-  filter: blur(5px);
+  will-change: transform, left, top;
+  filter: drop-shadow(0 0 18px rgba(249, 115, 22, 0.85));
 }
 
 @keyframes vfxCannonReticlePulse {

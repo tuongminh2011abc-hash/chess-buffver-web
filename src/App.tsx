@@ -260,10 +260,10 @@ export function App() {
         setTimeout(() => sound.queenTransform(), 1080);
       }
     } else if (anim.type === 'cannon_strike') {
-      duration = 2250;
+      duration = 2550;
       sound.cannonFire();
-      setTimeout(() => sound.meteorIncoming(), 620);
-      setTimeout(() => sound.meteorImpact(), 1380);
+      setTimeout(() => sound.meteorIncoming(), 680);
+      setTimeout(() => sound.meteorImpact(), 1480);
     }
 
     const t = setTimeout(() => setActiveUltimateAnim(null), duration);
