@@ -474,18 +474,20 @@ const CannonStrikeVFX: React.FC<{
         }}
         className="vfx-abs-center"
       >
-        <svg viewBox="0 0 120 120" className="vfx-meteor-lock-reticle">
-          <circle cx="60" cy="60" r="34" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="2.5" strokeDasharray="8 5" />
-          <circle cx="60" cy="60" r="18" fill="none" stroke="#fde047" strokeWidth="1.8" />
-          <path d="M60 16 L60 32 M60 88 L60 104 M16 60 L32 60 M88 60 L104 60" stroke="#fb923c" strokeWidth="2.8" strokeLinecap="round" />
-        </svg>
+        {!impacted && (
+          <svg viewBox="0 0 120 120" className="vfx-meteor-lock-reticle">
+            <circle cx="60" cy="60" r="34" fill="rgba(239,68,68,0.18)" stroke="#f97316" strokeWidth="2.5" strokeDasharray="8 5" />
+            <circle cx="60" cy="60" r="18" fill="none" stroke="#fde047" strokeWidth="1.8" />
+            <path d="M60 16 L60 32 M60 88 L60 104 M16 60 L32 60 M88 60 L104 60" stroke="#fb923c" strokeWidth="2.8" strokeLinecap="round" />
+          </svg>
+        )}
 
-        {/* Full meteor_strike explosion rendered right when the meteor hits */}
+        {/* Full meteor_strike explosion started at exact landing frame (skip built-in 40% delay) */}
         {impacted && (
           <>
-            <div className="vfx-meteor-impact-flash" style={{ animationDelay: '0s' }} />
-            <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ animationDelay: '0s' }} />
-            <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ animationDelay: '0.06s' }} />
+            <div className="vfx-meteor-impact-flash" style={{ animationDelay: '-0.72s' }} />
+            <div className="vfx-meteor-ring vfx-meteor-shockwave" style={{ animationDelay: '-0.72s' }} />
+            <div className="vfx-meteor-ring-2 vfx-meteor-shockwave-2" style={{ animationDelay: '-0.77s' }} />
             {IMPACT_PARTICLES.map((pt, i) => (
               <span
                 key={i}
@@ -497,7 +499,7 @@ const CannonStrikeVFX: React.FC<{
                     '--prot': pt.prot,
                     width: pt.psize,
                     height: pt.psize,
-                    animationDelay: pt.pdelay,
+                    animationDelay: `${(-0.72 + parseFloat(pt.pdelay)).toFixed(3)}s`,
                   } as React.CSSProperties
                 }
               />
@@ -513,7 +515,7 @@ const CannonStrikeVFX: React.FC<{
                     width: em.size,
                     height: em.size,
                     '--dx': em.dx,
-                    animationDelay: `${Math.max(0, parseFloat(em.delay) - 0.7)}s`,
+                    animationDelay: `${Math.max(0, parseFloat(em.delay) - 0.72).toFixed(3)}s`,
                   } as React.CSSProperties
                 }
               />
