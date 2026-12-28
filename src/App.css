@@ -180,3 +180,260 @@
   letter-spacing: -0.2px;
   font-variant-numeric: tabular-nums;
 }
+
+/* === HERO PIECE, HP BAR, BURN, GIFT & 5-SLOT SKILL BAR === */
+@keyframes heroAuraPulse {
+  0%, 100% { opacity: 0.72; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes heroRingSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes heroEmberFloat {
+  0%, 100% { transform: translateY(0); opacity: 0.9; }
+  50% { transform: translateY(-4px); opacity: 0.35; }
+}
+
+.hero-piece-svg .hero-aura-pulse {
+  transform-origin: 24px 24px;
+  animation: heroAuraPulse 2s ease-in-out infinite;
+}
+
+.hero-piece-svg .hero-ring-spin {
+  transform-origin: 24px 24px;
+  animation: heroRingSpin 10s linear infinite;
+}
+
+.hero-piece-svg .hero-ember-float {
+  animation: heroEmberFloat 2.2s ease-in-out infinite;
+}
+
+.piece-hp-bar {
+  position: absolute;
+  bottom: 1px;
+  left: 8%;
+  right: 8%;
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.piece-hp-bar.hero-hp {
+  height: 9px;
+  border-color: rgba(251, 191, 36, 0.9);
+  box-shadow: 0 0 6px rgba(249, 115, 22, 0.75);
+}
+
+.piece-hp-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #ef4444, #f59e0b 55%, #22c55e);
+  transition: width 0.25s ease;
+}
+
+.piece-hp-text {
+  position: relative;
+  font-size: 7px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  z-index: 1;
+}
+
+.hero-energy-pill {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  padding: 0 3px;
+  border-radius: 6px;
+  font-size: 8px;
+  font-weight: 800;
+  color: #fef08a;
+  background: rgba(124, 45, 18, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.85);
+  line-height: 1.25;
+  pointer-events: none;
+  z-index: 7;
+}
+
+.hero-gift-held-badge {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  font-size: 11px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+  pointer-events: none;
+  z-index: 7;
+}
+
+.hero-burn-badge {
+  position: absolute;
+  bottom: 9px;
+  right: 1px;
+  padding: 0 2px;
+  border-radius: 5px;
+  font-size: 8px;
+  font-weight: 800;
+  color: #ffedd5;
+  background: rgba(185, 28, 28, 0.92);
+  border: 1px solid rgba(251, 146, 60, 0.85);
+  line-height: 1.2;
+  pointer-events: none;
+  z-index: 7;
+}
+
+.burning-zone-overlay {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.45) 0%, rgba(185, 28, 28, 0.35) 75%, rgba(127, 29, 29, 0.15) 100%);
+  box-shadow: inset 0 0 12px rgba(251, 146, 60, 0.85);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.burning-zone-icon {
+  font-size: 10px;
+  filter: drop-shadow(0 1px 2px #000);
+}
+
+.gift-box-marker.hero {
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.55) 0%, rgba(234, 88, 12, 0.3) 65%, transparent 100%);
+  border: 1.5px solid rgba(253, 224, 71, 0.85);
+  border-radius: 8px;
+  box-shadow: 0 0 10px rgba(251, 146, 60, 0.7);
+}
+
+.hero-ascension-banner {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(154, 52, 18, 0.92), rgba(180, 83, 9, 0.92));
+  border: 1px solid rgba(253, 224, 71, 0.8);
+  color: #fef9c3;
+  font-size: 12px;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.45);
+}
+
+.hero-skill-bar {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(28, 25, 23, 0.96), rgba(12, 10, 9, 0.96));
+  border: 1.5px solid rgba(245, 158, 11, 0.7);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 14px rgba(249, 115, 22, 0.28);
+}
+
+.hero-skill-bar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hero-skill-title {
+  color: #fed7aa;
+}
+
+.hero-skill-energy {
+  color: #fde047;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(124, 45, 18, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+}
+
+.hero-skill-slots {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.hero-skill-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(120, 113, 108, 0.5);
+  background: rgba(41, 37, 36, 0.9);
+  color: #d6d3d1;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.hero-skill-slot.ready:hover {
+  transform: translateY(-2px);
+  border-color: #fbbf24;
+  box-shadow: 0 4px 10px rgba(249, 115, 22, 0.35);
+}
+
+.hero-skill-slot.active {
+  border-color: #fde047;
+  background: linear-gradient(180deg, rgba(154, 52, 18, 0.95), rgba(124, 45, 18, 0.95));
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.7);
+}
+
+.hero-skill-slot.locked,
+.hero-skill-slot:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.hero-skill-icon {
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.hero-skill-name {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.hero-skill-cost {
+  font-size: 9px;
+  color: #fde047;
+  font-weight: 700;
+}
+
+.hero-skill-hint {
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #fed7aa;
+}
+
+.hero-skill-cancel {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(251, 146, 60, 0.6);
+  background: rgba(124, 45, 18, 0.8);
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}

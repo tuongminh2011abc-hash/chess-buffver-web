@@ -7,6 +7,8 @@ interface PieceIconProps {
   className?: string;
   fusionTypes?: PieceType[];
   fusionBishopColors?: ('light' | 'dark')[];
+  isHero?: boolean;
+  heroElement?: 'meteor';
 }
 
 function getFusionKey(fusionTypes?: PieceType[]): string | null {
@@ -28,6 +30,8 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
   className = 'w-full h-full',
   fusionTypes,
   fusionBishopColors,
+  isHero,
+  heroElement,
 }) => {
   const uid = useId().replace(/:/g, '');
   const clipId = `neo-clip-${type}-${color}-${uid}`;
@@ -39,6 +43,109 @@ export const ChessPieceSvg: React.FC<PieceIconProps> = ({
   const gold = '#f59e0b';
   const goldLight = '#fde047';
   const accent = isWhite ? '#7c3aed' : '#a855f7';
+
+  // === BESPOKE METEOR HERO MODEL (ARMORED CELESTIAL WARLORD) ===
+  if (isHero) {
+    const auraId = `hero-aura-${uid}`;
+    const coreId = `hero-core-${uid}`;
+    const bladeId = `hero-blade-${uid}`;
+    const armorLight = isWhite ? '#f4f1ea' : '#2c2530';
+    const armorDark = isWhite ? '#cfc6b8' : '#161119';
+    const armorEdge = isWhite ? '#3a2c1a' : '#f59e0b';
+    const capeMain = isWhite ? '#dc2626' : '#991b1b';
+    const capeDark = isWhite ? '#991b1b' : '#450a0a';
+    const flameColor = heroElement === 'meteor' ? '#fb923c' : '#38bdf8';
+    return (
+      <svg viewBox="0 0 48 48" className={`${className} hero-piece-svg`} aria-label="Anh Hùng">
+        <defs>
+          <radialGradient id={auraId} cx="50%" cy="54%" r="48%">
+            <stop offset="0%" stopColor="rgba(251,146,60,0.65)" />
+            <stop offset="55%" stopColor="rgba(234,88,12,0.28)" />
+            <stop offset="100%" stopColor="rgba(234,88,12,0)" />
+          </radialGradient>
+          <radialGradient id={coreId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="55%" stopColor="#f97316" />
+            <stop offset="100%" stopColor="#b91c1c" />
+          </radialGradient>
+          <linearGradient id={bladeId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fef08a" />
+            <stop offset="45%" stopColor="#f97316" />
+            <stop offset="100%" stopColor="#9a3412" />
+          </linearGradient>
+        </defs>
+
+        {/* Ground glow & floating magma aura */}
+        <ellipse cx="24" cy="42" rx="19" ry="4.5" fill="rgba(249,115,22,0.45)" className="hero-aura-pulse" />
+        <circle cx="24" cy="24" r="22" fill={`url(#${auraId})`} className="hero-aura-pulse" />
+        <circle cx="24" cy="24" r="19.5" fill="none" stroke="rgba(253,224,71,0.55)" strokeWidth="1" strokeDasharray="4 4" className="hero-ring-spin" />
+
+        {/* Giant Flaming Greatsword behind right shoulder */}
+        <g transform="rotate(24 31 20)">
+          <path d="M31 1 L34.2 8 L33.4 29 L28.6 29 L27.8 8 Z" fill={`url(#${bladeId})`} stroke="#451a03" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M31 3 L31 27" stroke="#fef9c3" strokeWidth="1" strokeLinecap="round" opacity="0.85" />
+          <rect x="25.5" y="28.2" width="11" height="2.8" rx="1" fill={gold} stroke="#451a03" strokeWidth="1.1" />
+          <rect x="29.8" y="31" width="2.4" height="6" rx="0.8" fill="#451a03" />
+          <circle cx="31" cy="38" r="1.8" fill={goldLight} stroke="#451a03" strokeWidth="1" />
+        </g>
+
+        {/* Flowing warlord cape */}
+        <path
+          d="M14 21 L8 40 L16 37 L24 41 L32 37 L40 40 L34 21 Z"
+          fill={capeMain}
+          stroke={capeDark}
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        <path d="M18 22 L15 36 M30 22 L33 36" stroke={capeDark} strokeWidth="1.1" opacity="0.6" />
+
+        {/* Armored Legs & Pedestal */}
+        <path d="M14 39 L34 39 L36 43 L12 43 Z" fill={gold} stroke="#292524" strokeWidth="1.4" strokeLinejoin="round" />
+        <rect x="17" y="31" width="5.5" height="8.5" rx="1.2" fill={armorDark} stroke={armorEdge} strokeWidth="1.1" />
+        <rect x="25.5" y="31" width="5.5" height="8.5" rx="1.2" fill={armorDark} stroke={armorEdge} strokeWidth="1.1" />
+
+        {/* Torso cuirass + glowing meteor core */}
+        <path
+          d="M14.5 21 L24 18.5 L33.5 21 L31 32.5 L24 35 L17 32.5 Z"
+          fill={armorLight}
+          stroke={armorEdge}
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <path d="M24 18.5 L33.5 21 L31 32.5 L24 35 Z" fill={armorDark} opacity="0.45" />
+        <polygon points="24,22 28,26 24,31 20,26" fill={`url(#${coreId})`} stroke="#fef08a" strokeWidth="1.1" />
+        <circle cx="24" cy="26" r="1.4" fill="#fffbeb" />
+
+        {/* Spiked Shoulder Pauldrons */}
+        <path d="M15 20 L8.5 16.5 L9.5 24 L15.5 25 Z" fill={gold} stroke="#292524" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M33 20 L39.5 16.5 L38.5 24 L32.5 25 Z" fill={gold} stroke="#292524" strokeWidth="1.3" strokeLinejoin="round" />
+        <circle cx="11.5" cy="21" r="1.5" fill={flameColor} />
+        <circle cx="36.5" cy="21" r="1.5" fill={flameColor} />
+
+        {/* Winged Horned Celestial Helm */}
+        <path
+          d="M17 17 C17 11 20 8.5 24 8.5 C28 8.5 31 11 31 17 L29 20 L24 22 L19 20 Z"
+          fill={armorLight}
+          stroke={armorEdge}
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        {/* Helm Horns / Crown Wings */}
+        <path d="M17.5 13 L11.5 6.5 L15.5 15.5 Z" fill={goldLight} stroke="#451a03" strokeWidth="1.1" strokeLinejoin="round" />
+        <path d="M30.5 13 L36.5 6.5 L32.5 15.5 Z" fill={goldLight} stroke="#451a03" strokeWidth="1.1" strokeLinejoin="round" />
+        <path d="M22.5 9.5 L24 4.2 L25.5 9.5 Z" fill={flameColor} stroke="#451a03" strokeWidth="1" />
+        {/* Blazing Visor Slit */}
+        <path d="M19.2 15.2 L24 16.8 L28.8 15.2 L28 17.6 L24 19 L20 17.6 Z" fill="#1c1917" />
+        <path d="M20.2 16 L24 17.2 L27.8 16" fill="none" stroke="#fef08a" strokeWidth="1.6" strokeLinecap="round" />
+
+        {/* Floating Ember Sparks */}
+        <circle cx="9" cy="12" r="1.4" fill="#fde047" className="hero-ember-float" />
+        <circle cx="40" cy="11" r="1.2" fill="#fb923c" className="hero-ember-float" style={{ animationDelay: '0.6s' }} />
+        <circle cx="13" cy="31" r="1.1" fill="#fb923c" className="hero-ember-float" style={{ animationDelay: '1.1s' }} />
+        <circle cx="38" cy="29" r="1.3" fill="#fde047" className="hero-ember-float" style={{ animationDelay: '1.6s' }} />
+      </svg>
+    );
+  }
 
   // === BESPOKE FUSED PIECE MODELS ===
   const fusionKey = getFusionKey(fusionTypes);

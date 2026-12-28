@@ -1,4 +1,5 @@
 import { BUFF_CATALOG, hasBuff } from './buffs';
+import { applyHeroHpToBoard, getBoardCols } from './heroEngine';
 import type {
   Board,
   BuffId,
@@ -162,7 +163,15 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
     icon: '💣',
     shortDesc: 'Mỗi bên nhận 1 khẩu Pháo 3D (5 đạn, bắn mỗi 5 nước)',
     description:
-      'Xuất hiện bàn cờ nhỏ 2×2 bên trái với khẩu Pháo cho cả hai đội (5 viên đạn). Cứ mỗi 5 nước của mỗi bên được bắn 1 phát chủ động (tốn lượt): tiêu diệt ngay 1 quân trên bàn (trừ Vua, Hậu, Xe và quân dung hợp) hoặc bắn vào ô trống để tạo hố cấm tương tự Thiên Phạt tồn tại 3 nước mỗi bên (6 nửa nước). Đến lượt 5 không bắn sẽ mất lượt bắn đó (không mất đạn), chờ 5 nước sau. Bắn hết 5 đạn pháo tự vỡ!',
+      'Xuất hiện bàn cờ nhỏ 2×2 bên trái với khẩu Pháo cho cả hai đội (5 viên đạn). Cứ mỗi 5 nước của mỗi bên được bắn 1 phát chủ động (tốn lượt): tiêu diệt ngay 1 quân địch trên bàn (trừ Vua, Hậu, Xe và quân dung hợp) hoặc bắn vào ô trống / bất kỳ quân đồng minh nào (kể cả Vua, Hậu, Xe) để tạo hố cấm tương tự Thiên Phạt tồn tại 3 nước mỗi bên (6 nửa nước). Đến lượt 5 không bắn sẽ mất lượt bắn đó (không mất đạn), chờ 5 nước sau. Bắn hết 5 đạn pháo tự vỡ!',
+  },
+  hero_gift_box: {
+    id: 'hero_gift_box',
+    name: 'Hộp Quà Anh Hùng',
+    icon: '🎁',
+    shortDesc: 'Cấp máu toàn bàn, mở thêm 4 hàng giữa & thả 10 hộp quà Anh Hùng',
+    description:
+      'Mọi quân cờ trên bàn được cấp máu (Vua 50, Hậu 30, Xe 20, Mã/Tượng 15, Tốt 10). Mở thêm 4 hàng trống ở giữa bàn cờ và rải 10 hộp quà Anh Hùng ở 2 hàng chính giữa. Quân giữ hộp mất 2 máu khi đi, 1 máu khi đứng yên. Giữ đủ 4 hộp quà còn sống sẽ hi sinh 4 quân cầm quà để hồi sinh Anh Hùng (100 máu, 100 năng lượng, +5 NL/nước) ở ô trống an toàn bất kỳ!',
   },
 };
 
@@ -620,6 +629,67 @@ export function applyEventEffect(
 
     case 'cannon_siege': {
       summary = `${def.icon} ${def.name}: Hai khẩu Pháo 3D đã xuất kích bên trái bàn cờ (5 đạn, mỗi 5 nước bắn 1 lần)!`;
+      break;
+    }
+
+    case 'hero_gift_box': {
+      const oldRows = board.length;
+      const cols = getBoardCols(board);
+      const splitRow = Math.floor(oldRows / 2);
+      const extraRows = 4;
+      const newRows = oldRows + extraRows;
+      const expanded: Board = Array.from({ length: newRows }, () =>
+        Array(cols).fill(null)
+      );
+      for (let r = 0; r < oldRows; r++) {
+        const dstR = r >= splitRow ? r + extraRows : r;
+        for (let c = 0; c < cols; c++) {
+          expanded[dstR][c] = board[r][c];
+        }
+      }
+      const shiftR = (r: number) => (r >= splitRow ? r + extraRows : r);
+      board = applyHeroHpToBoard(expanded);
+      if (enPassant) enPassant = { r: shiftR(enPassant.r), c: enPassant.c };
+      if (lastMove) {
+        lastMove = {
+          from: { r: shiftR(lastMove.from.r), c: lastMove.from.c },
+          to: { r: shiftR(lastMove.to.r), c: lastMove.to.c },
+        };
+      }
+      if (sanctifiedSquares) {
+        sanctifiedSquares = sanctifiedSquares.map((sq) => ({ ...sq, r: shiftR(sq.r) }));
+      }
+      giftBoxes = giftBoxes.map((g) => ({ ...g, r: shiftR(g.r) }));
+
+      // Place 10 Hero Gift Boxes in the middle 2 rows of the 4 newly added empty rows
+      const midRow1 = splitRow + 1;
+      const midRow2 = splitRow + 2;
+      const colsRow1 =
+        cols === 8
+          ? [0, 2, 3, 5, 7]
+          : Array.from({ length: 5 }, (_, i) => Math.min(cols - 1, Math.floor((i * cols) / 5 + cols / 10)));
+      const colsRow2 =
+        cols === 8
+          ? [0, 2, 4, 5, 7]
+          : Array.from({ length: 5 }, (_, i) => Math.min(cols - 1, Math.floor((i * cols) / 5 + cols / 10)));
+      for (let i = 0; i < colsRow1.length; i++) {
+        giftBoxes.push({
+          id: `hero_gift_${Date.now()}_1_${i}`,
+          r: midRow1,
+          c: colsRow1[i],
+          tier: 'hero',
+        });
+      }
+      for (let i = 0; i < colsRow2.length; i++) {
+        giftBoxes.push({
+          id: `hero_gift_${Date.now()}_2_${i}`,
+          r: midRow2,
+          c: colsRow2[i],
+          tier: 'hero',
+        });
+      }
+      lastBoardExpandAt = Date.now();
+      summary = `${def.icon} ${def.name}: Cấp máu toàn bàn, thêm 4 hàng giữa & rải 10 hộp quà Anh Hùng!`;
       break;
     }
   }

@@ -6,9 +6,15 @@ import type {
   Color,
   GameState,
   Move,
+  Piece,
   PieceType,
   Pos,
 } from './types';
+
+function hasType(piece: Piece | null | undefined, type: PieceType): boolean {
+  if (!piece) return false;
+  return piece.type === type || !!piece.fusionTypes?.includes(type);
+}
 
 export type StalemateRole =
   /** Skill ends/consumes the turn immediately, replacing a normal chess move. */
@@ -241,7 +247,7 @@ function getPieceStepSpec(
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         const p = state.board[r][c];
-        if (!p || p.color !== color || p.type !== targetType) continue;
+        if (!p || p.color !== color || !hasType(p, targetType)) continue;
         for (const [dr, dc] of offsets) {
           const nr = r + dr;
           const nc = c + dc;
@@ -372,7 +378,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
     getUnavailableReason: (state) => {
       const eligible = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'p' && !p.canRetreat
+        (p) => p.color === state.turn && hasType(p, 'p') && !p.canRetreat
       );
       return eligible.length > 0
         ? null
@@ -381,7 +387,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
     canEscapeStalemate: (state, ctx) => {
       const eligible = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'p' && !p.canRetreat
+        (p) => p.color === state.turn && hasType(p, 'p') && !p.canRetreat
       );
       for (const pos of eligible) {
         const simBoard = state.board.map((row) => [...row]);
@@ -396,7 +402,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
     pickEmergencyAction: (state, instanceId, ctx) => {
       const eligible = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'p' && !p.canRetreat
+        (p) => p.color === state.turn && hasType(p, 'p') && !p.canRetreat
       );
       const unlocking: Pos[] = [];
       for (const pos of eligible) {
@@ -426,7 +432,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
         state.board,
         (p, r, c) =>
           p.color === state.turn &&
-          p.type === 'p' &&
+          hasType(p, 'p') &&
           ctx.inBounds(r + dir, c, size) &&
           !state.board[r + dir][c]
       );
@@ -441,7 +447,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
         state.board,
         (p, r, c) =>
           p.color === state.turn &&
-          p.type === 'p' &&
+          hasType(p, 'p') &&
           ctx.inBounds(r + dir, c, size) &&
           !state.board[r + dir][c]
       );
@@ -460,7 +466,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
         state.board,
         (p, r, c) =>
           p.color === state.turn &&
-          p.type === 'p' &&
+          hasType(p, 'p') &&
           ctx.inBounds(r + dir, c, size) &&
           !state.board[r + dir][c]
       );
@@ -496,7 +502,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
           if (
             p &&
             p.color === state.turn &&
-            p.type === 'p' &&
+            hasType(p, 'p') &&
             offsets.some(([dr, dc]) => ctx.inBounds(r + dr, c + dc, size) && !state.board[r + dr][c + dc])
           ) {
             return null;
@@ -511,7 +517,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'p')) continue;
           for (const [dr, dc] of offsets) {
             const nr = r + dr;
             const nc = c + dc;
@@ -531,7 +537,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'p')) continue;
           for (const [dr, dc] of offsets) {
             const nr = r + dr;
             const nc = c + dc;
@@ -661,7 +667,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'p')) continue;
           if (
             (ctx.inBounds(r, c - 1, size) && !state.board[r][c - 1]) ||
             (ctx.inBounds(r, c + 1, size) && !state.board[r][c + 1])
@@ -677,7 +683,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'p')) continue;
           for (const dc of [-1, 1]) {
             if (ctx.inBounds(r, c + dc, size) && !state.board[r][c + dc]) {
               return {
@@ -707,11 +713,11 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p' || !ctx.inBounds(r + dir, c, size)) {
+          if (!p || p.color !== state.turn || !hasType(p, 'p') || !ctx.inBounds(r + dir, c, size)) {
             continue;
           }
           const t = state.board[r + dir][c];
-          if (t && t.color === enemy && !(t.type === 'r' && enemyHasRookArmor)) {
+          if (t && t.color === enemy && !(hasType(t, 'r') && enemyHasRookArmor)) {
             return null;
           }
         }
@@ -727,11 +733,11 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'p' || !ctx.inBounds(r + dir, c, size)) {
+          if (!p || p.color !== state.turn || !hasType(p, 'p') || !ctx.inBounds(r + dir, c, size)) {
             continue;
           }
           const t = state.board[r + dir][c];
-          if (t && t.color === enemy && !(t.type === 'r' && enemyHasRookArmor)) {
+          if (t && t.color === enemy && !(hasType(t, 'r') && enemyHasRookArmor)) {
             const val = PIECE_VALUE_PRIORITY[t.type];
             if (!best || val > best.val) {
               best = { from: { r, c }, to: { r: r + dir, c }, val };
@@ -978,7 +984,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < state.board.length; r++) {
         for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'n') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'n')) continue;
           const firstJumps = ctx.getKnightJumpTargets(state.board, { r, c }, state.turn, false);
           if (
             firstJumps.some(
@@ -997,7 +1003,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < state.board.length; r++) {
         for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'n') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'n')) continue;
           const mids = ctx.getKnightJumpTargets(state.board, { r, c }, state.turn, false);
           for (const mid of mids) {
             const ends = ctx.getKnightJumpTargets(state.board, mid, state.turn, true, {
@@ -1029,7 +1035,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       const kingPos = ctx.findKing(state.board, state.turn);
       const rooks = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'r'
+        (p) => p.color === state.turn && hasType(p, 'r')
       );
       return kingPos && rooks.length > 0
         ? null
@@ -1039,7 +1045,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       const kingPos = ctx.findKing(state.board, state.turn);
       const rooks = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'r'
+        (p) => p.color === state.turn && hasType(p, 'r')
       );
       if (!kingPos || rooks.length === 0) return null;
       return {
@@ -1058,7 +1064,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
           if (
             p &&
             p.color === state.turn &&
-            p.type === 'r' &&
+            hasType(p, 'r') &&
             ctx.getRookRampageTargets(state.board, { r, c }, state.turn).length > 0
           ) {
             return null;
@@ -1072,7 +1078,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       for (let r = 0; r < state.board.length; r++) {
         for (let c = 0; c < state.board.length; c++) {
           const p = state.board[r][c];
-          if (!p || p.color !== state.turn || p.type !== 'r') continue;
+          if (!p || p.color !== state.turn || !hasType(p, 'r')) continue;
           for (const t of ctx.getRookRampageTargets(state.board, { r, c }, state.turn)) {
             const tp = state.board[t.r][t.c];
             const val = tp ? PIECE_VALUE_PRIORITY[tp.type] : 0;
@@ -1095,7 +1101,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
     getUnavailableReason: (state, ctx) => {
       const queens = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'q'
+        (p) => p.color === state.turn && hasType(p, 'q')
       );
       if (queens.length === 0) {
         return '⚠️ Cần có Hậu và ít nhất 1 ô trống an toàn!';
@@ -1109,7 +1115,7 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
     pickEmergencyAction: (state, instanceId, ctx) => {
       const queens = findPositions(
         state.board,
-        (p) => p.color === state.turn && p.type === 'q'
+        (p) => p.color === state.turn && hasType(p, 'q')
       );
       if (queens.length === 0) return null;
       const enemy = ctx.opposite(state.turn);

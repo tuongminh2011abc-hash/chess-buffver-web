@@ -18,6 +18,20 @@ export interface Piece {
   fusionTypes?: PieceType[];
   /** Allowed board square color(s) for Bishop diagonal movement when fused with Bishop(s). */
   fusionBishopColors?: ('light' | 'dark')[];
+  /** Piece HP stats (activated during Hero Gift Box event or for Hero pieces). */
+  hp?: number;
+  maxHp?: number;
+  /** Number of Hero Gift Boxes currently carried by this piece. */
+  heroGiftsHeld?: number;
+  /** Remaining half-moves (plies) of Burn DoT (-5 HP per ply of both sides). */
+  burnPliesLeft?: number;
+  /** True if this piece is an ascended Hero piece. */
+  isHero?: boolean;
+  /** Elemental kit of the Hero piece. */
+  heroElement?: 'meteor';
+  /** Current & max energy used to cast Hero skills. */
+  heroEnergy?: number;
+  heroMaxEnergy?: number;
 }
 
 export type Board = (Piece | null)[][];
@@ -43,7 +57,8 @@ export type EventId =
   | 'chaos_swap_pair'
   | 'expand_board_9x9'
   | 'mutual_fusion_gift'
-  | 'cannon_siege';
+  | 'cannon_siege'
+  | 'hero_gift_box';
 
 export interface CannonTeamState {
   ammoLeft: number;
@@ -66,8 +81,27 @@ export interface GiftBox {
   id: string;
   r: number;
   c: number;
-  tier: 'uncommon' | 'ultimate';
+  tier: 'uncommon' | 'ultimate' | 'hero';
 }
+
+export interface BurningZoneSquare {
+  r: number;
+  c: number;
+  owner: Color;
+  pliesLeft: number;
+}
+
+export interface HeroAscensionPending {
+  color: Color;
+  carrierPositions: Pos[];
+}
+
+export type HeroSkillId =
+  | 'meteor_burn'
+  | 'meteor_fire_zone'
+  | 'meteor_rain_10'
+  | 'meteor_slot_locked'
+  | 'meteor_great_sword';
 
 export interface ActiveEventState {
   id: EventId;
@@ -200,7 +234,12 @@ export interface UltimateAnimEvent {
     | 'void_banish'
     | 'celestial_judgment'
     | 'piece_fusion'
-    | 'cannon_strike';
+    | 'cannon_strike'
+    | 'hero_ascend'
+    | 'hero_burn_mark'
+    | 'hero_fire_zone'
+    | 'hero_meteor_10'
+    | 'hero_great_sword';
   color: Color;
   instantPromote?: {
     pawnPos: Pos;
@@ -240,6 +279,24 @@ export interface UltimateAnimEvent {
   cannonStrike?: {
     targetPos: Pos;
     destroyed: boolean;
+  };
+  heroAscend?: {
+    heroPos: Pos;
+    sacrifices: Pos[];
+  };
+  heroBurnMark?: {
+    targetPos: Pos;
+  };
+  heroFireZone?: {
+    topLeft: Pos;
+  };
+  heroMeteor10?: {
+    targets: Pos[];
+  };
+  heroGreatSword?: {
+    centerPos: Pos;
+    killedPawns: Pos[];
+    damagedTargets: Pos[];
   };
 }
 
@@ -291,6 +348,8 @@ export interface GameState {
   instantPromoteUses?: { w: number; b: number };
   banishedPieces?: { piece: Piece; owner: Color; turnsLeft: number }[];
   sanctifiedSquares?: { r: number; c: number; owner: Color; pliesLeft?: number }[];
+  burningZones?: BurningZoneSquare[];
+  heroAscensionPending?: HeroAscensionPending | null;
   cannonState?: { w: CannonTeamState; b: CannonTeamState };
   lastUltimateAnim?: UltimateAnimEvent | null;
   capturedBy: {

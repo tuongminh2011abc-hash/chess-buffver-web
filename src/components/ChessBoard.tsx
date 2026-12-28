@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { Board, BuffId, Color, GiftBox, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
+import type { Board, BuffId, BurningZoneSquare, Color, GiftBox, Move, Piece, PieceType, Pos, UltimateAnimEvent } from '../engine/types';
 import { hasQueenFrenzySupport } from '../engine/chessEngine';
 import { computeVirtualPremoveState, getPremoveTargets, type PremoveEntry } from '../engine/premove';
 import { ChessPieceSvg } from './ChessPieces';
@@ -31,6 +31,7 @@ interface ChessBoardProps {
   queenFrenzyColors?: { w: boolean; b: boolean };
   ownedBuffIds?: { w: BuffId[]; b: BuffId[] };
   sanctifiedSquares?: { r: number; c: number; owner: Color }[];
+  burningZones?: BurningZoneSquare[];
   giftBoxes?: GiftBox[];
   boardExpandTrigger?: number | null;
   meteorRain?: { id: string; targets: Pos[] } | null;
@@ -75,6 +76,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   queenFrenzyColors,
   ownedBuffIds,
   sanctifiedSquares,
+  burningZones = [],
   giftBoxes = [],
   boardExpandTrigger = null,
   isReviewMode,
@@ -103,7 +105,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     squareSize: number;
   } | null>(null);
 
-  const boardSize = displayBoard.length || 8;
+  const boardRows = displayBoard.length || 8;
+  const boardCols = displayBoard[0]?.length || 8;
+  const boardSize = boardRows;
   const [expandingAnim, setExpandingAnim] = useState(false);
   const lastExpandRef = useRef<number | null>(null);
 
@@ -124,11 +128,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
     const handleUp = (e: PointerEvent) => {
       const rect = boardRef.current?.getBoundingClientRect();
       if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-        const colIdx = Math.min(boardSize - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * boardSize)));
-        const rowIdx = Math.min(boardSize - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * boardSize)));
+        const colIdx = Math.min(boardCols - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * boardCols)));
+        const rowIdx = Math.min(boardRows - 1, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * boardRows)));
         const to: Pos = {
-          r: flipped ? boardSize - 1 - rowIdx : rowIdx,
-          c: flipped ? boardSize - 1 - colIdx : colIdx,
+          r: flipped ? boardRows - 1 - rowIdx : rowIdx,
+          c: flipped ? boardCols - 1 - colIdx : colIdx,
         };
         if (!posEq(dragState.from, to)) {
           onPieceDrop(dragState.from, to);
@@ -145,10 +149,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
   }, [dragState, flipped, onPieceDrop, boardSize]);
 
   const displayRows = useMemo(() => {
-    const arr = Array.from({ length: boardSize }, (_, i) => i);
+    const arr = Array.from({ length: boardRows }, (_, i) => i);
     return flipped ? [...arr].reverse() : arr;
-  }, [boardSize, flipped]);
-  const displayCols = displayRows;
+  }, [boardRows, flipped]);
+  const displayCols = useMemo(() => {
+    const arr = Array.from({ length: boardCols }, (_, i) => i);
+    return flipped ? [...arr].reverse() : arr;
+  }, [boardCols, flipped]);
 
   const isPremoveTurn = allowPremoveSelection && !!premoveColor && turn !== premoveColor;
   const movesFromSelected = selectedSquare && !isPremoveTurn
@@ -230,8 +237,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
         ref={boardRef}
         className="board-grid"
         style={{
-          gridTemplateColumns: `repeat(${boardSize}, 1fr)`,
-          gridTemplateRows: `repeat(${boardSize}, 1fr)`,
+          gridTemplateColumns: `repeat(${boardCols}, 1fr)`,
+          gridTemplateRows: `repeat(${boardRows}, 1fr)`,
+          aspectRatio: `${boardCols} / ${boardRows}`,
+          maxHeight: boardRows > boardCols ? '82vh' : undefined,
+          width: boardRows > boardCols ? 'auto' : undefined,
         }}
       >
         {displayRows.map((r, rScreenIdx) =>
@@ -255,8 +265,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
               piece?.type === 'k' && inCheck[piece.color];
 
             const showRankCoord = cScreenIdx === 0;
-            const showFileCoord = rScreenIdx === boardSize - 1;
+            const showFileCoord = rScreenIdx === boardRows - 1;
             const giftHere = giftBoxes.find((g) => g.r === r && g.c === c);
+            const burnZoneHere = burningZones.find((z) => z.r === r && z.c === c);
 
             return (
               <div
@@ -278,17 +289,29 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 onMouseDown={(e) => handleMouseDown(e, pos)}
                 onMouseUp={(e) => handleMouseUp(e, pos)}
               >
-                {showRankCoord && <span className="coord-rank">{boardSize - r}</span>}
+                {showRankCoord && <span className="coord-rank">{boardRows - r}</span>}
                 {showFileCoord && <span className="coord-file">{FILES[c]}</span>}
 
                 {isKingInCheckHere && <div className="check-glow" />}
+
+                {/* Hero Burning 2x2 Zone */}
+                {burnZoneHere && (
+                  <div
+                    className="burning-zone-overlay"
+                    title={`Vùng lửa 2×2: mất 5 máu mỗi nước của cả 2 bên (còn ${burnZoneHere.pliesLeft} nước)`}
+                  >
+                    <span className="burning-zone-icon">🔥</span>
+                  </div>
+                )}
 
                 {/* Event Gift Box Marker */}
                 {giftHere && (
                   <div
                     className={`gift-box-marker ${giftHere.tier}`}
                     title={
-                      giftHere.tier === 'ultimate'
+                      giftHere.tier === 'hero'
+                        ? 'Hộp quà Anh Hùng! Giữ 4 hộp còn sống để hi sinh và triệu hồi Anh Hùng (giữ hộp: -2 máu khi đi, -1 khi đứng yên)'
+                        : giftHere.tier === 'ultimate'
                         ? 'Hộp quà Tối thượng (ăn vào nhận ngẫu nhiên 1 Buff Tối thượng!)'
                         : 'Hộp quà Trung cấp (ăn vào được chọn 1 Buff Trung cấp!)'
                     }
@@ -425,7 +448,47 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                       color={piece.color}
                       fusionTypes={piece.fusionTypes}
                       fusionBishopColors={piece.fusionBishopColors}
+                      isHero={piece.isHero}
+                      heroElement={piece.heroElement}
                     />
+                    {piece.hp !== undefined && piece.maxHp !== undefined && (
+                      <div
+                        className={`piece-hp-bar${piece.isHero ? ' hero-hp' : ''}`}
+                        title={`Máu: ${piece.hp}/${piece.maxHp}${piece.isHero ? ` • Năng lượng: ${piece.heroEnergy ?? 0}/${piece.heroMaxEnergy ?? 100}` : ''}`}
+                      >
+                        <div
+                          className="piece-hp-fill"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (piece.hp / piece.maxHp) * 100))}%`,
+                          }}
+                        />
+                        <span className="piece-hp-text">{piece.hp}</span>
+                      </div>
+                    )}
+                    {piece.isHero && (
+                      <div
+                        className="hero-energy-pill"
+                        title={`Năng lượng Anh Hùng: ${piece.heroEnergy ?? 0}/${piece.heroMaxEnergy ?? 100} (+5 mỗi lượt)`}
+                      >
+                        ⚡{piece.heroEnergy ?? 0}
+                      </div>
+                    )}
+                    {(piece.heroGiftsHeld ?? 0) > 0 && (
+                      <span
+                        className="hero-gift-held-badge"
+                        title={`Đang giữ ${piece.heroGiftsHeld} Hộp Quà Anh Hùng (-2 máu khi đi, -1 khi đứng yên)`}
+                      >
+                        🎁{(piece.heroGiftsHeld ?? 0) > 1 ? piece.heroGiftsHeld : ''}
+                      </span>
+                    )}
+                    {(piece.burnPliesLeft ?? 0) > 0 && (
+                      <span
+                        className="hero-burn-badge"
+                        title={`Bị Hỏa Ám: mất 5 máu mỗi nước của cả 2 bên (còn ${piece.burnPliesLeft} nước)`}
+                      >
+                        🔥{piece.burnPliesLeft}
+                      </span>
+                    )}
                     {piece.fusionTypes && piece.fusionTypes.length > 1 && (() => {
                       const label = piece.fusionTypes.map((t) => PIECE_NAMES_VI[t]).join(' + ');
                       const bishopNote = piece.fusionBishopColors?.length

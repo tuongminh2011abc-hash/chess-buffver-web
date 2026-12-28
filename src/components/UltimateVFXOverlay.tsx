@@ -68,6 +68,31 @@ const BANNER_META: Record<
     subtitle: 'Đạn pháo giáng xuống chiến trường!',
     variant: 'meteor',
   },
+  hero_ascend: {
+    title: '🦸 ANH HÙNG GIÁNG THẾ',
+    subtitle: 'Chiến binh Hệ Thiên Thạch xuất trận!',
+    variant: 'promote',
+  },
+  hero_burn_mark: {
+    title: '🔥 HỎA ÁM',
+    subtitle: 'Thiêu đốt 5 máu mỗi nước đi!',
+    variant: 'meteor',
+  },
+  hero_fire_zone: {
+    title: '🌋 LỬA TRỜI 2×2',
+    subtitle: 'Vùng hỏa ngục thiêu rụi chiến trường!',
+    variant: 'meteor',
+  },
+  hero_meteor_10: {
+    title: '☄️ MƯA 10 THIÊN THẠCH',
+    subtitle: 'Thập tinh giáng thế — 30% máu / Tốt 70%!',
+    variant: 'meteor',
+  },
+  hero_great_sword: {
+    title: '⚔️ ĐẠI KIẾM THIÊN THẠCH',
+    subtitle: 'Trảm 3 Tốt & gây 60% máu toàn quân địch!',
+    variant: 'meteor',
+  },
 };
 
 const IMPACT_PARTICLES = Array.from({ length: 20 }, (_, i) => {

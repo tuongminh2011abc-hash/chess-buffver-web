@@ -21,6 +21,7 @@ import {
   getRookSnipeTargets,
   inBounds,
   opposite,
+  pieceHasType,
   rejectBuffDraft,
   replaceBuffFromDraft,
   selectBuffFromDraft,
@@ -564,7 +565,7 @@ function tryChooseActiveBuff(
     for (let r = 0; r < state.board.length; r++) {
       for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
-        if (p && p.color === color && p.type === 'r' && !p.frozenForTurns) {
+        if (p && p.color === color && pieceHasType(p, 'r') && !p.frozenForTurns) {
           const ts = getRookRampageTargets(state.board, { r, c }, color);
           for (const t of ts) {
             const tp = state.board[t.r][t.c];
@@ -636,7 +637,7 @@ function tryChooseActiveBuff(
     for (let r = 0; r < state.board.length; r++) {
       for (let c = 0; c < state.board.length; c++) {
         const p = state.board[r][c];
-        if (p && p.color === color && p.type === 'n' && !p.frozenForTurns) {
+        if (p && p.color === color && pieceHasType(p, 'n') && !p.frozenForTurns) {
           const mids = getKnightJumpTargets(state.board, { r, c }, color, false);
           for (const mid of mids) {
             const tp = state.board[mid.r][mid.c];

@@ -10,6 +10,15 @@ import {
   createPendingEvent,
   EVENT_TRIGGER_INTERVAL,
 } from './events';
+import {
+  buildHeroAscensionState,
+  executeHeroSkillCore,
+  getBoardCols,
+  getHeroGiftCarriers,
+  getTotalHeroGiftsHeld,
+  tickHeroTurnEffects,
+} from './heroEngine';
+import type { HeroSkillId } from './types';
 
 function decrementActiveEvent(state: GameState): GameState['activeEvent'] {
   if (!state.activeEvent || state.activeEvent.pliesLeft <= 1) return null;
@@ -170,8 +179,8 @@ export function getBoardSize(board: Board): number {
   return board.length || 8;
 }
 
-export function inBounds(r: number, c: number, size = 8): boolean {
-  return r >= 0 && r < size && c >= 0 && c < size;
+export function inBounds(r: number, c: number, rows = 8, cols = rows): boolean {
+  return r >= 0 && r < rows && c >= 0 && c < cols;
 }
 
 export function posToAlgebraic(pos: Pos, size = 8): string {
@@ -189,6 +198,14 @@ export function isFusedPiece(piece: Piece | null | undefined): boolean {
 
 export function getPieceTypes(piece: Piece): PieceType[] {
   return piece.fusionTypes && piece.fusionTypes.length > 0 ? piece.fusionTypes : [piece.type];
+}
+
+export function pieceHasType(
+  piece: Piece | null | undefined,
+  type: PieceType
+): boolean {
+  if (!piece) return false;
+  return piece.type === type || !!piece.fusionTypes?.includes(type);
 }
 
 /**
@@ -273,11 +290,16 @@ export function isValidQNFusionSacrifices(
   return false;
 }
 
-export function canTargetWithCannon(board: Board, pos: Pos): boolean {
+export function canTargetWithCannon(
+  board: Board,
+  pos: Pos,
+  shooterColor?: Color
+): boolean {
   const size = getBoardSize(board);
   if (!inBounds(pos.r, pos.c, size)) return false;
   const p = board[pos.r]?.[pos.c];
   if (!p) return true;
+  if (shooterColor && p.color === shooterColor) return true;
   if (isFusedPiece(p)) return false;
   if (
     p.type === 'k' ||
@@ -344,10 +366,11 @@ function tickSanctifiedSquares(
 }
 
 export function findKing(board: Board, color: Color): Pos | null {
-  const size = getBoardSize(board);
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const p = board[r][c];
+  const rows = getBoardSize(board);
+  const cols = getBoardCols(board);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = board[r]?.[c];
       if (p && p.color === color && p.type === 'k') {
         return { r, c };
       }
@@ -369,14 +392,15 @@ export function countPieces(board: Board, color: Color): number {
 
 function hasPawnGuardAroundKing(board: Board, kingPos: Pos, color: Color): boolean {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       if (dr === 0 && dc === 0) continue;
       const nr = kingPos.r + dr;
       const nc = kingPos.c + dc;
-      if (!inBounds(nr, nc, size)) continue;
+      if (!inBounds(nr, nc, size, cols)) continue;
       const p = board[nr][nc];
-      if (p && p.color === color && p.type === 'p') return true;
+      if (p && p.color === color && pieceHasType(p, 'p')) return true;
     }
   }
   return false;
@@ -388,21 +412,22 @@ function isPawnRallied(board: Board, pos: Pos, color: Color): boolean {
     const nc = pos.c + dc;
     if (!inBounds(pos.r, nc, size)) continue;
     const p = board[pos.r][nc];
-    if (p && p.color === color && p.type === 'p') return true;
+    if (p && p.color === color && pieceHasType(p, 'p')) return true;
   }
   return false;
 }
 
 function hasEnemyKnightAura(board: Board, pos: Pos, enemy: Color): boolean {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       if (dr === 0 && dc === 0) continue;
       const nr = pos.r + dr;
       const nc = pos.c + dc;
-      if (!inBounds(nr, nc, size)) continue;
+      if (!inBounds(nr, nc, size, cols)) continue;
       const p = board[nr][nc];
-      if (p && p.color === enemy && (p.type === 'n' || p.fusionTypes?.includes('n'))) return true;
+      if (p && p.color === enemy && pieceHasType(p, 'n')) return true;
     }
   }
   return false;
@@ -424,6 +449,7 @@ function getPseudoMovesForPiece(
   }
 
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   const color = piece.color;
   const enemy = opposite(color);
   const playerBuffs = state.buffs[color];
@@ -475,9 +501,9 @@ function getPseudoMovesForPiece(
             state.pawnForwardCaptureActive &&
             color === state.turn &&
             board[r1][pos.c]?.color === enemy &&
-            !(board[r1][pos.c]?.type === 'r' && hasBuff(enemyBuffs, 'rook_armor')) &&
+            !(pieceHasType(board[r1][pos.c], 'r') && hasBuff(enemyBuffs, 'rook_armor')) &&
             !(
-              board[r1][pos.c]?.type === 'p' &&
+              pieceHasType(board[r1][pos.c], 'p') &&
               hasBuff(enemyBuffs, 'pawn_rally') &&
               isPawnRallied(board, { r: r1, c: pos.c }, enemy)
             )
@@ -499,7 +525,7 @@ function getPseudoMovesForPiece(
       for (const dc of [-1, 1]) {
         const nr = pos.r + dir;
         const nc = pos.c + dc;
-        if (!inBounds(nr, nc, size)) continue;
+        if (!inBounds(nr, nc, size, cols)) continue;
         if (forAttackCheck) {
           addMove(nr, nc);
         } else {
@@ -509,13 +535,13 @@ function getPseudoMovesForPiece(
             hasBuff(enemyBuffs, 'pawn_guard') &&
             hasPawnGuardAroundKing(board, { r: nr, c: nc }, enemy);
           const ralliedPawn =
-            target?.type === 'p' &&
+            pieceHasType(target, 'p') &&
             hasBuff(enemyBuffs, 'pawn_rally') &&
             isPawnRallied(board, { r: nr, c: nc }, enemy);
           if (
             target &&
             target.color === enemy &&
-            !(target.type === 'r' && hasBuff(enemyBuffs, 'rook_armor')) &&
+            !(pieceHasType(target, 'r') && hasBuff(enemyBuffs, 'rook_armor')) &&
             !guardedKing &&
             !ralliedPawn
           ) {
@@ -544,7 +570,7 @@ function getPseudoMovesForPiece(
       for (const [dr, dc] of jumps) {
         const nr = pos.r + dr;
         const nc = pos.c + dc;
-        if (!inBounds(nr, nc, size)) continue;
+        if (!inBounds(nr, nc, size, cols)) continue;
         const target = board[nr][nc];
         if (!target || target.color === enemy) {
           addMove(nr, nc);
@@ -555,7 +581,7 @@ function getPseudoMovesForPiece(
         for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
           const nr = pos.r + dr;
           const nc = pos.c + dc;
-          if (inBounds(nr, nc, size) && !board[nr][nc]) {
+          if (inBounds(nr, nc, size, cols) && !board[nr][nc]) {
             addMove(nr, nc, { buffTag: 'Mã Cận Chiến' });
           }
         }
@@ -596,7 +622,7 @@ function getPseudoMovesForPiece(
         let bounced = false;
         let steps = 0;
 
-        while (inBounds(nr, nc, size) && steps < maxSteps) {
+        while (inBounds(nr, nc, size, cols) && steps < maxSteps) {
           steps += 1;
           const target = board[nr][nc];
           const extra: Partial<Move> | undefined = bounced
@@ -609,7 +635,7 @@ function getPseudoMovesForPiece(
             : undefined;
           if (!target) {
             addMove(nr, nc, extra);
-            if (bishopShadow && !bounced && (nc === 0 || nc === size - 1)) {
+            if (bishopShadow && !bounced && (nc === 0 || nc === cols - 1)) {
               curDc = -curDc;
               bounced = true;
             }
@@ -638,7 +664,7 @@ function getPseudoMovesForPiece(
           if (dr === 0 && dc === 0) continue;
           const nr = pos.r + dr;
           const nc = pos.c + dc;
-          if (!inBounds(nr, nc, size)) continue;
+          if (!inBounds(nr, nc, size, cols)) continue;
           const target = board[nr][nc];
           if (!target || target.color === enemy) {
             addMove(nr, nc);
@@ -660,7 +686,7 @@ function getPseudoMovesForPiece(
             board[homeRow][7]?.type === 'r' &&
             !isFusedPiece(board[homeRow][7]) &&
             board[homeRow][7]?.color === color &&
-            !isSquareAttacked(board, { r: homeRow, c: 4 }, enemy, state) &&
+            !isSquareAttacked(board, { r: homeRow, c: 4 }, enemy, state, { ignoreFused: true }) &&
             !isSquareAttacked(board, { r: homeRow, c: 5 }, enemy, state) &&
             !isSquareAttacked(board, { r: homeRow, c: 6 }, enemy, state)
           ) {
@@ -675,7 +701,7 @@ function getPseudoMovesForPiece(
             board[homeRow][0]?.type === 'r' &&
             !isFusedPiece(board[homeRow][0]) &&
             board[homeRow][0]?.color === color &&
-            !isSquareAttacked(board, { r: homeRow, c: 4 }, enemy, state) &&
+            !isSquareAttacked(board, { r: homeRow, c: 4 }, enemy, state, { ignoreFused: true }) &&
             !isSquareAttacked(board, { r: homeRow, c: 3 }, enemy, state) &&
             !isSquareAttacked(board, { r: homeRow, c: 2 }, enemy, state)
           ) {
@@ -687,6 +713,9 @@ function getPseudoMovesForPiece(
     }
   }
 
+  if (!forAttackCheck && isFusedPiece(piece)) {
+    return moves.filter((m) => m.captured?.type !== 'k');
+  }
   return moves;
 }
 
@@ -697,9 +726,11 @@ export function isSquareAttacked(
   state: Pick<
     GameState,
     'castling' | 'enPassant' | 'buffs' | 'pawnForwardCaptureActive' | 'pawnSprintActive' | 'turn'
-  >
+  >,
+  options?: { ignoreFused?: boolean }
 ): boolean {
-  const size = getBoardSize(board);
+  const rows = getBoardSize(board);
+  const cols = getBoardCols(board);
   const targetPiece = board[target.r]?.[target.c];
   const kingGuardedByPawn =
     targetPiece?.type === 'k' &&
@@ -707,10 +738,11 @@ export function isSquareAttacked(
     hasBuff(state.buffs[targetPiece.color], 'pawn_guard') &&
     hasPawnGuardAroundKing(board, target, targetPiece.color);
 
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const p = board[r][c];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = board[r]?.[c];
       if (!p || p.color !== byColor) continue;
+      if (options?.ignoreFused && isFusedPiece(p)) continue;
       if (kingGuardedByPawn && p.type === 'p') continue;
       const attacks = getPseudoMovesForPiece(board, { r, c }, state, true);
       if (attacks.some((m) => m.to.r === target.r && m.to.c === target.c)) {
@@ -762,13 +794,14 @@ export function getLegalMovesForGame(state: GameState): Move[] {
   }
 
   const size = getBoardSize(state.board);
+  const cols = getBoardCols(state.board);
   const color = state.turn;
   const enemy = opposite(color);
   let allPseudo: Move[] = [];
 
   for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const p = state.board[r][c];
+    for (let c = 0; c < cols; c++) {
+      const p = state.board[r]?.[c];
       if (p && p.color === color) {
         allPseudo.push(...getPseudoMovesForPiece(state.board, { r, c }, state, false));
       }
@@ -814,7 +847,8 @@ export function getLegalMovesForGame(state: GameState): Move[] {
     const nextBoard = applyMoveOnBoard(state.board, m);
     const nextKing = findKing(nextBoard, color);
     if (!nextKing) return true;
-    return !isSquareAttacked(nextBoard, nextKing, enemy, state);
+    const ignoreFused = m.piece.type !== 'k';
+    return !isSquareAttacked(nextBoard, nextKing, enemy, state, { ignoreFused });
   });
 
   if (safeMoves.length > 0) {
@@ -843,8 +877,8 @@ export function refreshCheckAndStatus(state: GameState): GameState {
   };
 
   next.inCheck = {
-    w: wKing ? isSquareAttacked(next.board, wKing, 'b', next) : false,
-    b: bKing ? isSquareAttacked(next.board, bKing, 'w', next) : false,
+    w: wKing ? isSquareAttacked(next.board, wKing, 'b', next, { ignoreFused: true }) : false,
+    b: bKing ? isSquareAttacked(next.board, bKing, 'w', next, { ignoreFused: true }) : false,
   };
 
   // Check if current turn is in checkmate (in check and 0 safe moves)
@@ -861,7 +895,8 @@ export function refreshCheckAndStatus(state: GameState): GameState {
           for (const m of pseudo) {
             const nb = applyMoveOnBoard(next.board, m);
             const nk = findKing(nb, next.turn);
-            if (nk && !isSquareAttacked(nb, nk, enemy, next)) {
+            const ignoreFused = m.piece.type !== 'k';
+            if (nk && !isSquareAttacked(nb, nk, enemy, next, { ignoreFused })) {
               hasSafe = true;
               break;
             }
@@ -1022,6 +1057,7 @@ function decrementBuffUse(
 
 export function hasQueenFrenzySupport(board: Board, queenPos: Pos, color: Color): boolean {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   let minorCount = 0;
   let pawnCount = 0;
   for (let dr = -1; dr <= 1; dr++) {
@@ -1029,7 +1065,7 @@ export function hasQueenFrenzySupport(board: Board, queenPos: Pos, color: Color)
       if (dr === 0 && dc === 0) continue;
       const nr = queenPos.r + dr;
       const nc = queenPos.c + dc;
-      if (!inBounds(nr, nc, size)) continue;
+      if (!inBounds(nr, nc, size, cols)) continue;
       const p = board[nr][nc];
       if (!p || p.color !== color) continue;
       if (p.type === 'n' || p.type === 'b') minorCount += 1;
@@ -1304,7 +1340,15 @@ export function executeMove(
   if (hitGiftIdx !== -1) {
     const gift = nextGiftBoxes[hitGiftIdx];
     nextGiftBoxes.splice(hitGiftIdx, 1);
-    if (gift.tier === 'uncommon') {
+    if (gift.tier === 'hero') {
+      const mover = nextBoard[finalMove.to.r]?.[finalMove.to.c];
+      if (mover) {
+        nextBoard[finalMove.to.r][finalMove.to.c] = {
+          ...mover,
+          heroGiftsHeld: (mover.heroGiftsHeld ?? 0) + 1,
+        };
+      }
+    } else if (gift.tier === 'uncommon') {
       const choices = getThreeRandomBuffsForTier('uncommon', nextBuffs[attacker]);
       if (choices.length > 0) {
         draftsQueue.push({
@@ -1350,6 +1394,29 @@ export function executeMove(
 
   // Decrement frozen turns for the side that just finished moving
   nextBoard = decrementFrozenForColor(nextBoard, attacker);
+
+  // Tick Hero Gift HP drain, Burn DoT, Burning Zones, and Hero energy regen
+  const heroTick = tickHeroTurnEffects(
+    nextBoard,
+    state.burningZones,
+    attacker,
+    finalMove.to
+  );
+  nextBoard = heroTick.board;
+  const nextBurningZones = heroTick.burningZones;
+  for (const dead of heroTick.deaths) {
+    const opp = opposite(dead.color);
+    nextCapturedBy[opp].push(dead.type);
+  }
+
+  // Check if attacker now holds >= 4 living Hero Gifts -> trigger Hero Ascension!
+  let nextHeroAscensionPending = state.heroAscensionPending ?? null;
+  if (!nextHeroAscensionPending && getTotalHeroGiftsHeld(nextBoard, attacker) >= 4) {
+    nextHeroAscensionPending = {
+      color: attacker,
+      carrierPositions: getHeroGiftCarriers(nextBoard, attacker),
+    };
+  }
 
   // Decrement banishedPieces for attacker and respawn if turnsLeft <= 0
   let nextBanished = state.banishedPieces ? [...state.banishedPieces] : [];
@@ -1422,14 +1489,20 @@ export function executeMove(
 
   const defKingPos = findKing(nextBoard, defender);
   const inCheckAfter = defKingPos
-    ? isSquareAttacked(nextBoard, defKingPos, attacker, {
-        castling,
-        enPassant,
-        buffs: nextBuffs,
-        pawnForwardCaptureActive: false,
-        pawnSprintActive: nextPawnSprintActive,
-        turn: nextTurn,
-      })
+    ? isSquareAttacked(
+        nextBoard,
+        defKingPos,
+        attacker,
+        {
+          castling,
+          enPassant,
+          buffs: nextBuffs,
+          pawnForwardCaptureActive: false,
+          pawnSprintActive: nextPawnSprintActive,
+          turn: nextTurn,
+        },
+        { ignoreFused: true }
+      )
     : false;
 
   const san = buildSan(finalMove, inCheckAfter, size) + (queenEscaped ? ' (Hậu thoát!)' : '');
@@ -1482,6 +1555,8 @@ export function executeMove(
     extraTurnNoCapture: nextExtraTurnNoCapture,
     banishedPieces: nextBanished,
     sanctifiedSquares: tickSanctifiedSquares(nextSanctifiedSquares),
+    burningZones: nextBurningZones,
+    heroAscensionPending: nextHeroAscensionPending,
     cannonState: tickCannonAfterTurn(state.cannonState, attacker, false),
     giftBoxes: nextGiftBoxes,
     boardSize: size,
@@ -2101,12 +2176,13 @@ export function executeRookRampage(
 
 export function getRookRampageTargets(board: Board, rookPos: Pos, color: Color): Pos[] {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   const enemy = opposite(color);
   const out: Pos[] = [];
   for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
     let nr = rookPos.r + dr;
     let nc = rookPos.c + dc;
-    while (inBounds(nr, nc, size)) {
+    while (inBounds(nr, nc, size, cols)) {
       const t = board[nr][nc];
       if (t) {
         if (t.color === enemy && t.type !== 'k') {
@@ -2129,6 +2205,7 @@ export function getKnightJumpTargets(
   vacatedPos?: Pos
 ): Pos[] {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   const enemy = opposite(color);
   const jumps = [
     [-2, -1], [-2, 1], [-1, -2], [-1, 2],
@@ -2138,7 +2215,7 @@ export function getKnightJumpTargets(
   for (const [dr, dc] of jumps) {
     const nr = pos.r + dr;
     const nc = pos.c + dc;
-    if (!inBounds(nr, nc, size)) continue;
+    if (!inBounds(nr, nc, size, cols)) continue;
     const isVacated = vacatedPos && vacatedPos.r === nr && vacatedPos.c === nc;
     const t = isVacated ? null : board[nr][nc];
     if (emptyOnly) {
@@ -2370,6 +2447,7 @@ function areRooksConnected(board: Board, a: Pos, b: Pos): boolean {
 
 export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
   const size = getBoardSize(board);
+  const cols = getBoardCols(board);
   const enemy = opposite(color);
   const backRank = color === 'w' ? size - 1 : 0;
   const rooks: Pos[] = [];
@@ -2377,7 +2455,7 @@ export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       const p = board[r][c];
-      if (p && p.color === color && (p.type === 'r' || p.fusionTypes?.includes('r'))) {
+      if (p && p.color === color && pieceHasType(p, 'r')) {
         rooks.push({ r, c });
       }
     }
@@ -2400,7 +2478,7 @@ export function getRookSnipeTargets(board: Board, color: Color): Pos[] {
     for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       let nr = rk.r + dr;
       let nc = rk.c + dc;
-      while (inBounds(nr, nc, size)) {
+      while (inBounds(nr, nc, size, cols)) {
         const t = board[nr][nc];
         if (t) {
           if (
@@ -2533,7 +2611,7 @@ export function executeCannonStrike(
   const color = state.turn;
   const teamCannon = state.cannonState?.[color];
   if (!teamCannon || teamCannon.broken || !teamCannon.readyThisTurn) return state;
-  if (!canTargetWithCannon(state.board, target)) return state;
+  if (!canTargetWithCannon(state.board, target, color)) return state;
 
   const size = getBoardSize(state.board);
   const nextBoard = cloneBoard(state.board);
@@ -2652,6 +2730,44 @@ export function isSquareControlledByAny(state: GameState, board: Board, pos: Pos
     isSquareAttacked(board, pos, 'w', state) ||
     isSquareAttacked(board, pos, 'b', state)
   );
+}
+
+export function getLegalHeroAscensionSquares(state: GameState): Pos[] {
+  const pending = state.heroAscensionPending;
+  if (!pending) return [];
+  const enemy = opposite(pending.color);
+  const rows = state.board.length;
+  const cols = getBoardCols(state.board);
+  const out: Pos[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (state.board[r]?.[c]) continue;
+      if (!isSquareAttacked(state.board, { r, c }, enemy, state)) {
+        out.push({ r, c });
+      }
+    }
+  }
+  return out;
+}
+
+export function executeHeroAscension(state: GameState, targetPos: Pos): GameState {
+  const pending = state.heroAscensionPending;
+  if (!pending) return state;
+  const enemy = opposite(pending.color);
+  if (state.board[targetPos.r]?.[targetPos.c]) return state;
+  if (isSquareAttacked(state.board, targetPos, enemy, state)) return state;
+  return refreshCheckAndStatus(buildHeroAscensionState(state, targetPos));
+}
+
+export function executeHeroSkill(
+  state: GameState,
+  heroPos: Pos,
+  skillId: HeroSkillId,
+  targetPos?: Pos
+): { nextState: GameState; label: string; ok: boolean; error?: string } {
+  const res = executeHeroSkillCore(state, heroPos, skillId, targetPos);
+  if (!res.ok) return res;
+  return { ...res, nextState: refreshCheckAndStatus(res.nextState) };
 }
 
 export function applyEventWithEngine(

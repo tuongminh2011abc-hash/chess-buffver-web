@@ -45,7 +45,8 @@ import {
   type BotConfig,
 } from './engine/botAI';
 import { createPendingEvent } from './engine/events';
-import type { BuffId, Color, EventId, UltimateAnimEvent } from './engine/types';
+import { HERO_METEOR_SKILLS, getBoardCols } from './engine/heroEngine';
+import type { BuffId, Color, EventId, HeroSkillId, UltimateAnimEvent } from './engine/types';
 import type { SandboxTool } from './components/SandboxPanel';
 import {
   activateFreeBuff,
@@ -56,6 +57,8 @@ import {
   createInitialState,
   executeCannonStrike,
   executeFreezeEnemy,
+  executeHeroAscension,
+  executeHeroSkill,
   executeInstantPromote,
   executeKnightDoubleJump,
   executeMove,
@@ -74,10 +77,12 @@ import {
   findKing,
   getActiveSkillUnavailableReason,
   getKnightJumpTargets,
+  getLegalHeroAscensionSquares,
   getLegalMovesForGame,
   getMovablePieceCount,
   getRookRampageTargets,
   getRookSnipeTargets,
+  pieceHasType,
   getStalemateEscapingSkills,
   inBounds,
   isQueenKnightFusion,
@@ -106,6 +111,10 @@ export function App() {
   const [sandboxTool, setSandboxTool] = useState<SandboxTool>('play');
   const [activeTab, setActiveTab] = useState<'play' | 'setup' | 'edit' | 'rules'>('play');
   const [cannonTargeting, setCannonTargeting] = useState(false);
+  const [heroSkillTargeting, setHeroSkillTargeting] = useState<{
+    heroPos: Pos;
+    skillId: HeroSkillId;
+  } | null>(null);
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [soundEnabled, setSoundEnabled] = useState(() => loadAppSettings().soundEnabled);
@@ -264,6 +273,24 @@ export function App() {
       sound.cannonFire();
       setTimeout(() => sound.meteorIncoming(), 680);
       setTimeout(() => sound.meteorImpact(), 1480);
+    } else if (anim.type === 'hero_ascend') {
+      duration = 2000;
+      sound.queenTransform();
+    } else if (anim.type === 'hero_burn_mark') {
+      duration = 1100;
+      sound.buff();
+    } else if (anim.type === 'hero_fire_zone') {
+      duration = 1200;
+      sound.meteorImpact();
+    } else if (anim.type === 'hero_meteor_10') {
+      duration = 1900;
+      sound.meteorIncoming();
+      setTimeout(() => sound.meteorImpact(), 700);
+      setTimeout(() => sound.meteorImpact(), 860);
+    } else if (anim.type === 'hero_great_sword') {
+      duration = 2200;
+      sound.instantPromoteStart();
+      setTimeout(() => sound.meteorImpact(), 750);
     }
 
     const t = setTimeout(() => setActiveUltimateAnim(null), duration);
@@ -755,14 +782,35 @@ export function App() {
     game,
   ]);
 
-  // Compute valid target squares when an active buff (or Cannon Siege) is in targeting mode
+  // Compute valid target squares when an active buff (or Cannon Siege / Hero Ascension / Hero Skill) is in targeting mode
   const buffTargetSquares = useMemo<Pos[]>(() => {
-    if (cannonTargeting) {
-      const size = game.board.length;
+    if (game.heroAscensionPending) {
+      return getLegalHeroAscensionSquares(game);
+    }
+    if (heroSkillTargeting) {
+      const rows = game.board.length;
+      const cols = getBoardCols(game.board);
       const targets: Pos[] = [];
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          if (canTargetWithCannon(game.board, { r, c })) {
+      const enemy = opposite(game.turn);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const p = game.board[r]?.[c];
+          if (heroSkillTargeting.skillId === 'meteor_burn') {
+            if (p && p.color === enemy) targets.push({ r, c });
+          } else if (heroSkillTargeting.skillId === 'meteor_fire_zone') {
+            targets.push({ r, c });
+          }
+        }
+      }
+      return targets;
+    }
+    if (cannonTargeting) {
+      const rows = game.board.length;
+      const cols = getBoardCols(game.board);
+      const targets: Pos[] = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (canTargetWithCannon(game.board, { r, c }, game.turn)) {
             targets.push({ r, c });
           }
         }
@@ -825,7 +873,7 @@ export function App() {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
-          if (p && p.color === color && p.type === 'p' && inBounds(r + dir, c, size) && !game.board[r + dir][c]) {
+          if (p && p.color === color && pieceHasType(p, 'p') && inBounds(r + dir, c, size) && !game.board[r + dir][c]) {
             out.push({ r, c });
           }
         }
@@ -854,7 +902,7 @@ export function App() {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
-            if (p && p.color === color && p.type === 'p') {
+            if (p && p.color === color && pieceHasType(p, 'p')) {
               const hasLeft = inBounds(r + dir, c - 1, size) && !game.board[r + dir][c - 1];
               const hasRight = inBounds(r + dir, c + 1, size) && !game.board[r + dir][c + 1];
               if (hasLeft || hasRight) out.push({ r, c });
@@ -878,7 +926,7 @@ export function App() {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
-            if (p && p.color === color && p.type === targetType) {
+            if (p && p.color === color && pieceHasType(p, targetType)) {
               if (offsets.some(([dr, dc]) => inBounds(r + dr, c + dc, size) && !game.board[r + dr][c + dc])) {
                 out.push({ r, c });
               }
@@ -900,7 +948,7 @@ export function App() {
             if (
               p &&
               p.color === color &&
-              p.type === 'n' &&
+              pieceHasType(p, 'n') &&
               getKnightJumpTargets(game.board, { r, c }, color, false).length > 0
             ) {
               out.push({ r, c });
@@ -918,7 +966,7 @@ export function App() {
       for (let r = 0; r < size; r++) {
         for (let c = 0; c < size; c++) {
           const p = game.board[r][c];
-          if (p && p.color === color && p.type === 'r') out.push({ r, c });
+          if (p && p.color === color && pieceHasType(p, 'r')) out.push({ r, c });
         }
       }
     } else if (def.id === 'rook_rampage') {
@@ -929,7 +977,7 @@ export function App() {
             if (
               p &&
               p.color === color &&
-              p.type === 'r' &&
+              pieceHasType(p, 'r') &&
               getRookRampageTargets(game.board, { r, c }, color).length > 0
             ) {
               out.push({ r, c });
@@ -944,7 +992,7 @@ export function App() {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
-            if (p && p.color === color && p.type === 'q') out.push({ r, c });
+            if (p && p.color === color && pieceHasType(p, 'q')) out.push({ r, c });
           }
         }
       } else {
@@ -968,7 +1016,7 @@ export function App() {
           if (
             p &&
             p.color === color &&
-            p.type === 'p' &&
+            pieceHasType(p, 'p') &&
             !p.canRetreat &&
             (!firstPos || !posEq(firstPos, { r, c }))
           ) {
@@ -982,7 +1030,7 @@ export function App() {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
-            if (p && p.color === color && p.type === 'p') {
+            if (p && p.color === color && pieceHasType(p, 'p')) {
               const nr = r + dir;
               if (inBounds(nr, c, size)) {
                 const target = game.board[nr][c];
@@ -992,7 +1040,7 @@ export function App() {
                 if (
                   target &&
                   target.color === enemy &&
-                  !(target.type === 'r' && enemyHasRookArmor)
+                  !(pieceHasType(target, 'r') && enemyHasRookArmor)
                 ) {
                   out.push({ r, c });
                 }
@@ -1041,7 +1089,7 @@ export function App() {
         for (let r = 0; r < size; r++) {
           for (let c = 0; c < size; c++) {
             const p = game.board[r][c];
-            if (p && p.color === color && p.type === 'p') {
+            if (p && p.color === color && pieceHasType(p, 'p')) {
               const hasLeft = inBounds(r, c - 1) && !game.board[r][c - 1];
               const hasRight = inBounds(r, c + 1) && !game.board[r][c + 1];
               if (hasLeft || hasRight) out.push({ r, c });
@@ -1243,13 +1291,41 @@ export function App() {
       return;
     }
 
+    // -1. Handle Hero Ascension placement (choose empty safe square)
+    if (game.heroAscensionPending) {
+      const valid = getLegalHeroAscensionSquares(game).some((p) => posEq(p, pos));
+      if (valid) {
+        sound.queenTransform();
+        applyGameTransition(executeHeroAscension(game, pos));
+        triggerToast('🦸 Anh Hùng Hệ Thiên Thạch đã giáng thế!');
+      } else {
+        triggerToast('⚠️ Hãy chọn 1 ô trống không bị quân địch kiểm soát để hồi sinh Anh Hùng!');
+      }
+      return;
+    }
+
+    // -0.5. Handle Hero Skill targeting mode
+    if (heroSkillTargeting) {
+      const res = executeHeroSkill(game, heroSkillTargeting.heroPos, heroSkillTargeting.skillId, pos);
+      if (res.ok) {
+        sound.buff();
+        applyGameTransition(res.nextState, true);
+        setHeroSkillTargeting(null);
+        setSelectedSquare(null);
+        triggerToast(`⚔️ ${res.label}!`);
+      } else {
+        triggerToast(`⚠️ ${res.error}`);
+      }
+      return;
+    }
+
     // 0. Handle Cannon Siege 2x2 Targeting Mode
     if (cannonTargeting) {
-      if (canTargetWithCannon(game.board, pos)) {
+      if (canTargetWithCannon(game.board, pos, game.turn)) {
         applyGameTransition(executeCannonStrike(game, pos), !!game.board[pos.r][pos.c]);
       } else {
         setCannonTargeting(false);
-        triggerToast('⚠️ Không thể bắn Vua, Hậu hoặc Xe!');
+        triggerToast('⚠️ Không thể bắn Vua, Hậu, Xe hoặc quân dung hợp của địch!');
       }
       return;
     }
@@ -2241,6 +2317,7 @@ export function App() {
                 b: game.buffs.b.map((b) => b.defId),
               }}
               sanctifiedSquares={game.sanctifiedSquares}
+              burningZones={game.burningZones}
               giftBoxes={game.giftBoxes}
               boardExpandTrigger={game.lastBoardExpandAt}
               meteorRain={game.lastMeteorRain}
@@ -2252,6 +2329,89 @@ export function App() {
             />
 
             {renderPlayerBar(bottomColor)}
+
+            {/* Hero Ascension Banner */}
+            {game.heroAscensionPending && (
+              <div className="hero-ascension-banner">
+                <span>
+                  🦸 <strong>{game.heroAscensionPending.color === 'w' ? 'Trắng' : 'Đen'}</strong> đã đủ 4 Hộp Quà Anh Hùng! Chọn 1 ô trống an toàn để hi sinh 4 quân cầm quà &amp; triệu hồi <strong>Anh Hùng Hệ Thiên Thạch</strong>!
+                </span>
+              </div>
+            )}
+
+            {/* Hero 5-Slot Skill Bar (appears when clicking a friendly Hero piece) */}
+            {(() => {
+              if (!selectedSquare || viewIndex !== null || game.heroAscensionPending) return null;
+              const selPiece = game.board[selectedSquare.r]?.[selectedSquare.c];
+              if (!selPiece || !selPiece.isHero || selPiece.color !== game.turn) return null;
+              const curEnergy = selPiece.heroEnergy ?? 0;
+              const maxEnergy = selPiece.heroMaxEnergy ?? 100;
+              return (
+                <div className="hero-skill-bar">
+                  <div className="hero-skill-bar-header">
+                    <span className="hero-skill-title">
+                      ☄️ Anh Hùng Thiên Thạch • HP {selPiece.hp ?? 100}/{selPiece.maxHp ?? 100}
+                    </span>
+                    <span className="hero-skill-energy">
+                      ⚡ {curEnergy}/{maxEnergy} (+5/nước)
+                    </span>
+                  </div>
+                  <div className="hero-skill-slots">
+                    {HERO_METEOR_SKILLS.map((sk) => {
+                      const locked = sk.targetMode === 'locked';
+                      const canAfford = !locked && curEnergy >= sk.energyCost;
+                      const isActive = heroSkillTargeting?.skillId === sk.id;
+                      return (
+                        <button
+                          key={sk.id}
+                          type="button"
+                          disabled={locked || !canAfford}
+                          className={`hero-skill-slot${locked ? ' locked' : ''}${isActive ? ' active' : ''}${canAfford ? ' ready' : ''}`}
+                          title={sk.description}
+                          onClick={() => {
+                            if (locked || !canAfford) return;
+                            if (sk.targetMode === 'instant') {
+                              const res = executeHeroSkill(game, selectedSquare, sk.id);
+                              if (res.ok) {
+                                sound.buff();
+                                applyGameTransition(res.nextState, true);
+                                setHeroSkillTargeting(null);
+                                setSelectedSquare(null);
+                                triggerToast(`⚔️ ${sk.name}!`);
+                              } else {
+                                triggerToast(`⚠️ ${res.error}`);
+                              }
+                            } else {
+                              setHeroSkillTargeting(
+                                isActive ? null : { heroPos: selectedSquare, skillId: sk.id }
+                              );
+                            }
+                          }}
+                        >
+                          <span className="hero-skill-icon">{sk.icon}</span>
+                          <span className="hero-skill-name">{sk.shortName}</span>
+                          {!locked && (
+                            <span className="hero-skill-cost">⚡{sk.energyCost}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {heroSkillTargeting && (
+                    <div className="hero-skill-hint">
+                      🎯 {heroSkillTargeting.skillId === 'meteor_burn' ? 'Chọn 1 quân địch trên bàn để ám Hỏa Ám' : 'Chọn 1 ô trên bàn để thả vùng Lửa Trời 2×2'}
+                      <button
+                        type="button"
+                        className="hero-skill-cancel"
+                        onClick={() => setHeroSkillTargeting(null)}
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {countdownNum !== null && (
               <div
