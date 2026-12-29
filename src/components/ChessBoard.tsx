@@ -905,6 +905,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             color={dragState.piece.color}
             fusionTypes={dragState.piece.fusionTypes}
             fusionBishopColors={dragState.piece.fusionBishopColors}
+            isHero={dragState.piece.isHero}
+            heroElement={dragState.piece.heroElement}
           />
         </div>
       )}

@@ -26,7 +26,7 @@ export type StalemateRole =
 
 export interface SkillEngineContext {
   opposite: (color: Color) => Color;
-  inBounds: (r: number, c: number, size?: number) => boolean;
+  inBounds: (r: number, c: number, rows?: number, cols?: number) => boolean;
   findKing: (board: Board, color: Color) => Pos | null;
   isSquareAttacked: (
     board: Board,
@@ -182,10 +182,11 @@ function findPositions(
   board: Board,
   predicate: (piece: NonNullable<Board[number][number]>, r: number, c: number) => boolean
 ): Pos[] {
-  const size = board.length;
+  const rows = board.length;
+  const cols = board[0]?.length || 8;
   const out: Pos[] = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
       const p = board[r][c];
       if (p && predicate(p, r, c)) out.push({ r, c });
     }
@@ -194,10 +195,11 @@ function findPositions(
 }
 
 function findEmptySquares(board: Board): Pos[] {
-  const size = board.length;
+  const rows = board.length;
+  const cols = board[0]?.length || 8;
   const out: Pos[] = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
       if (!board[r][c]) out.push({ r, c });
     }
   }
@@ -208,13 +210,14 @@ function simulateBoardStep(state: GameState, from: Pos, to: Pos): GameState {
   const nextBoard = state.board.map((row) => [...row]);
   const moving = nextBoard[from.r][from.c];
   if (!moving) return state;
+  const rows = nextBoard.length;
   const hasEarlyPromote = state.buffs[state.turn].some(
     (b) => b.defId === 'pawn_promote_early'
   );
   const shouldAutoPromote =
     moving.type === 'p' &&
     ((moving.color === 'w' && (to.r === 0 || (hasEarlyPromote && to.r === 1))) ||
-      (moving.color === 'b' && (to.r === 7 || (hasEarlyPromote && to.r === 6))));
+      (moving.color === 'b' && (to.r === rows - 1 || (hasEarlyPromote && to.r === rows - 2))));
   nextBoard[to.r][to.c] = shouldAutoPromote ? { ...moving, type: 'q' } : moving;
   nextBoard[from.r][from.c] = null;
   return { ...state, board: nextBoard };
@@ -242,16 +245,17 @@ function getPieceStepSpec(
     ctx: SkillEngineContext,
     requireUnlocksMove: boolean
   ): { from: Pos; to: Pos } | null => {
-    const size = state.board.length;
+    const rows = state.board.length;
+    const cols = state.board[0]?.length || 8;
     const color = state.turn;
-    for (let r = 0; r < size; r++) {
-      for (let c = 0; c < size; c++) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
         const p = state.board[r][c];
         if (!p || p.color !== color || !hasType(p, targetType)) continue;
         for (const [dr, dc] of offsets) {
           const nr = r + dr;
           const nc = c + dc;
-          if (!ctx.inBounds(nr, nc, size) || state.board[nr][nc]) continue;
+          if (!ctx.inBounds(nr, nc, rows, cols) || state.board[nr][nc]) continue;
           if (!requireUnlocksMove || costsTurn) {
             return { from: { r, c }, to: { r: nr, c: nc } };
           }
@@ -494,16 +498,17 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_diagonal_step: {
     stalemateRole: 'unlocks_move',
     getUnavailableReason: (state, ctx) => {
-      const size = state.board.length;
+      const rows = state.board.length;
+      const cols = state.board[0]?.length || 8;
       const offsets = getPawnDirOffsets(state.turn, [-1, 1]);
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
           const p = state.board[r][c];
           if (
             p &&
             p.color === state.turn &&
             hasType(p, 'p') &&
-            offsets.some(([dr, dc]) => ctx.inBounds(r + dr, c + dc, size) && !state.board[r + dr][c + dc])
+            offsets.some(([dr, dc]) => ctx.inBounds(r + dr, c + dc, rows, cols) && !state.board[r + dr][c + dc])
           ) {
             return null;
           }
@@ -512,16 +517,17 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return '⚠️ Không có quân Tốt nào có ô trống chéo phía trước!';
     },
     canEscapeStalemate: (state, ctx) => {
-      const size = state.board.length;
+      const rows = state.board.length;
+      const cols = state.board[0]?.length || 8;
       const offsets = getPawnDirOffsets(state.turn, [-1, 1]);
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || !hasType(p, 'p')) continue;
           for (const [dr, dc] of offsets) {
             const nr = r + dr;
             const nc = c + dc;
-            if (!ctx.inBounds(nr, nc, size) || state.board[nr][nc]) continue;
+            if (!ctx.inBounds(nr, nc, rows, cols) || state.board[nr][nc]) continue;
             const sim = simulateBoardStep(state, { r, c }, { r: nr, c: nc });
             if (!isSimInCheck(sim, state.turn, ctx) && ctx.getLegalMovesForGame(sim).length > 0) {
               return true;
@@ -532,16 +538,17 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
       return false;
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
-      const size = state.board.length;
+      const rows = state.board.length;
+      const cols = state.board[0]?.length || 8;
       const offsets = getPawnDirOffsets(state.turn, [-1, 1]);
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
           const p = state.board[r][c];
           if (!p || p.color !== state.turn || !hasType(p, 'p')) continue;
           for (const [dr, dc] of offsets) {
             const nr = r + dr;
             const nc = c + dc;
-            if (!ctx.inBounds(nr, nc, size) || state.board[nr][nc]) continue;
+            if (!ctx.inBounds(nr, nc, rows, cols) || state.board[nr][nc]) continue;
             const sim = simulateBoardStep(state, { r, c }, { r: nr, c: nc });
             if (!isSimInCheck(sim, state.turn, ctx) && ctx.getLegalMovesForGame(sim).length > 0) {
               return {
@@ -756,17 +763,19 @@ export const ACTIVE_SKILL_REGISTRY: Record<BuffId, ActiveSkillSpec | null> = {
   pawn_revive: {
     stalemateRole: 'turn_move',
     getUnavailableReason: (state) => {
-      const size = state.board.length;
-      const startRow = state.turn === 'w' ? size - 2 : 1;
-      for (let c = 0; c < size; c++) {
+      const rows = state.board.length;
+      const cols = state.board[0]?.length || 8;
+      const startRow = state.turn === 'w' ? rows - 2 : 1;
+      for (let c = 0; c < cols; c++) {
         if (!state.board[startRow][c]) return null;
       }
       return '⚠️ Hàng xuất phát không còn ô trống để hồi sinh Tốt!';
     },
     pickEmergencyAction: (state, instanceId, ctx) => {
-      const size = state.board.length;
-      const startRow = state.turn === 'w' ? size - 2 : 1;
-      for (let c = 0; c < size; c++) {
+      const rows = state.board.length;
+      const cols = state.board[0]?.length || 8;
+      const startRow = state.turn === 'w' ? rows - 2 : 1;
+      for (let c = 0; c < cols; c++) {
         if (!state.board[startRow][c]) {
           return {
             nextState: ctx.executePawnRevive(state, instanceId, { r: startRow, c }),

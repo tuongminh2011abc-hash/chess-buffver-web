@@ -1183,9 +1183,10 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
         const my = (mat.y + base.y) / 2;
         const helixPath1 = `M ${mat.x} ${mat.y} Q ${mx + nx * curveAmp} ${my + ny * curveAmp} ${base.x} ${base.y}`;
         const helixPath2 = `M ${mat.x} ${mat.y} Q ${mx - nx * curveAmp} ${my - ny * curveAmp} ${base.x} ${base.y}`;
-        const cellPct = 100 / boardSize;
-        const flyDx = `${(dx / cellPct) * 100}%`;
-        const flyDy = `${(dy / cellPct) * 100}%`;
+        const cellPctX = 100 / boardCols;
+        const cellPctY = 100 / boardRows;
+        const flyDx = `${(dx / cellPctX) * 100}%`;
+        const flyDy = `${(dy / cellPctY) * 100}%`;
 
         return (
           <>
@@ -1263,8 +1264,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                   style={{
                     left: `${sp.x}%`,
                     top: `${sp.y}%`,
-                    width: `${cellPct * 1.1}%`,
-                    height: `${cellPct * 1.1}%`,
+                    width: `${cellPctX * 1.1}%`,
+                    height: `${cellPctY * 1.1}%`,
                     transform: 'translate(-50%, -50%)',
                   }}
                   className="vfx-abs-center"
@@ -1278,8 +1279,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
               style={{
                 left: `${base.x}%`,
                 top: `${base.y}%`,
-                width: `${cellPct * 2.8}%`,
-                height: `${cellPct * 2.8}%`,
+                width: `${cellPctX * 2.8}%`,
+                height: `${cellPctY * 2.8}%`,
                 transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"
@@ -1324,8 +1325,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
               style={{
                 left: `${mat.x}%`,
                 top: `${mat.y}%`,
-                width: `${cellPct}%`,
-                height: `${cellPct}%`,
+                width: `${cellPctX}%`,
+                height: `${cellPctY}%`,
                 transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"
@@ -1339,8 +1340,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                 {
                   left: `${mat.x}%`,
                   top: `${mat.y}%`,
-                  width: `${cellPct}%`,
-                  height: `${cellPct}%`,
+                  width: `${cellPctX}%`,
+                  height: `${cellPctY}%`,
                   transform: 'translate(-50%, -50%)',
                   '--fly-dx': flyDx,
                   '--fly-dy': flyDy,
@@ -1358,8 +1359,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
               style={{
                 left: `${base.x}%`,
                 top: `${base.y}%`,
-                width: `${cellPct * 1.35}%`,
-                height: `${cellPct * 1.35}%`,
+                width: `${cellPctX * 1.35}%`,
+                height: `${cellPctY * 1.35}%`,
                 transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"

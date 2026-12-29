@@ -523,6 +523,7 @@ export function App() {
     setSelectedSquare(null);
     setActiveBuffTarget(null);
     setCannonTargeting(false);
+    setHeroSkillTargeting(null);
     setViewIndex(null);
     syncOnlineIfNeeded(next);
 
@@ -1191,7 +1192,7 @@ export function App() {
     }
 
     return out;
-  }, [activeBuffTarget, cannonTargeting, game, sandboxMode]);
+  }, [activeBuffTarget, cannonTargeting, heroSkillTargeting, game, sandboxMode]);
 
   const handleSquareClick = (pos: Pos) => {
     if (viewIndex !== null || activeUltimateAnim) return;

@@ -189,6 +189,16 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   const movesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!hoveredBuff) return;
+    const stillExists =
+      game.buffs.w.some((b) => b.defId === hoveredBuff.id) ||
+      game.buffs.b.some((b) => b.defId === hoveredBuff.id);
+    if (!stillExists) {
+      setHoveredBuff(null);
+    }
+  }, [game.buffs.w, game.buffs.b, hoveredBuff]);
+
+  useEffect(() => {
     if (!resignConfirm) return;
     const t = setTimeout(() => setResignConfirm(false), 3500);
     return () => clearTimeout(t);
@@ -436,6 +446,7 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 onTriggerEvent={onSandboxTriggerEvent}
                 onApplyEventNow={onSandboxApplyEventNow}
                 onClearEvents={onSandboxClearEvents}
+                playedEventIds={(game.eventHistory ?? []).map((e) => e.eventId)}
                 onExitSandbox={onToggleSandboxMode}
               />
             )}

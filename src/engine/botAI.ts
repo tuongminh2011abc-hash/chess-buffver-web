@@ -203,10 +203,11 @@ function quickBoardHash(board: Board, turn: Color): string {
 }
 
 function getPieceCounts(board: Board, color: Color): Record<PieceType, number> {
-  const size = board.length;
+  const rows = board.length;
+  const cols = board[0]?.length || 8;
   const counts: Record<PieceType, number> = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
       const p = board[r][c];
       if (p && p.color === color) counts[p.type] += 1;
     }
@@ -215,13 +216,14 @@ function getPieceCounts(board: Board, color: Color): Record<PieceType, number> {
 }
 
 function getMaterialScore(board: Board, perspective: Color): number {
-  const size = board.length;
+  const rows = board.length;
+  const cols = board[0]?.length || 8;
   let score = 0;
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
       const p = board[r][c];
       if (!p || p.type === 'k') continue;
-      const pr = Math.min(7, Math.max(0, p.color === 'w' ? r : size - 1 - r));
+      const pr = Math.min(7, Math.max(0, p.color === 'w' ? r : rows - 1 - r));
       const pc = Math.min(7, Math.max(0, c));
       let pst = 0;
       if (p.type === 'p') pst = PAWN_PST[pr][pc];
@@ -243,12 +245,13 @@ function getTotalBuffValue(state: GameState, color: Color): number {
 }
 
 function hasAdvancedPawn(board: Board, color: Color): boolean {
-  const size = board.length;
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
+  const rows = board.length;
+  const cols = board[0]?.length || 8;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
       const p = board[r][c];
       if (!p || p.color !== color || p.type !== 'p') continue;
-      if ((color === 'w' && r <= 2) || (color === 'b' && r >= size - 3)) return true;
+      if ((color === 'w' && r <= 2) || (color === 'b' && r >= rows - 3)) return true;
     }
   }
   return false;
@@ -431,9 +434,11 @@ export function chooseBotBuffDraftAction(
 }
 
 function findEnemyPieces(state: GameState, enemy: Color): { pos: Pos; value: number; type: PieceType }[] {
+  const rows = state.board.length;
+  const cols = state.board[0]?.length || 8;
   const list: { pos: Pos; value: number; type: PieceType }[] = [];
-  for (let r = 0; r < state.board.length; r++) {
-    for (let c = 0; c < state.board.length; c++) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
       const p = state.board[r][c];
       if (p && p.color === enemy) {
         list.push({ pos: { r, c }, value: PIECE_VALUE[p.type], type: p.type });
@@ -468,16 +473,18 @@ function tryChooseActiveBuff(
   // 1. Free buff: pawn_sprint (doesn't cost turn!)
   const sprint = myBuffs.find((b) => b.defId === 'pawn_sprint');
   if (sprint && !state.pawnSprintActive[color]) {
-    const startRow = color === 'w' ? 6 : 1;
+    const rows = state.board.length;
+    const cols = state.board[0]?.length || 8;
+    const startRow = color === 'w' ? rows - 2 : 1;
     const dir = color === 'w' ? -1 : 1;
     const hasSprintPawn = (() => {
-      for (let r = 0; r < state.board.length; r++) {
-        for (let c = 0; c < state.board.length; c++) {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
           const p = state.board[r][c];
           if (p && p.color === color && p.type === 'p' && r !== startRow) {
             const r1 = r + dir;
             const r2 = r + 2 * dir;
-            if (inBounds(r2, c, state.board.length) && !state.board[r1][c] && !state.board[r2][c]) {
+            if (inBounds(r2, c, rows, cols) && !state.board[r1][c] && !state.board[r2][c]) {
               return true;
             }
           }
@@ -667,10 +674,12 @@ function tryChooseActiveBuff(
   // 10. celestial_judgment: sanctify an empty square near enemy king
   const celestial = myBuffs.find((b) => b.defId === 'celestial_judgment');
   if (celestial && !hasFreeQueenCapture && Math.random() < (kingLost ? 0.55 : 0.35)) {
+    const rows = state.board.length;
+    const cols = state.board[0]?.length || 8;
     const enemyKing = findKing(state.board, enemy);
     const candidates: Pos[] = [];
-    for (let r = 1; r <= 6; r++) {
-      for (let c = 1; c <= 6; c++) {
+    for (let r = 1; r <= rows - 2; r++) {
+      for (let c = 1; c <= cols - 2; c++) {
         if (!state.board[r][c]) candidates.push({ r, c });
       }
     }
@@ -692,10 +701,12 @@ function tryChooseActiveBuff(
   const revive = myBuffs.find((b) => b.defId === 'pawn_revive');
   if (revive && !hasFreeQueenCapture) {
     let pawnCount = 0;
-    const startRow = color === 'w' ? 6 : 1;
+    const rows = state.board.length;
+    const cols = state.board[0]?.length || 8;
+    const startRow = color === 'w' ? rows - 2 : 1;
     const emptySpots: Pos[] = [];
-    for (let r = 0; r < state.board.length; r++) {
-      for (let c = 0; c < state.board.length; c++) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
         const p = state.board[r][c];
         if (p && p.color === color && p.type === 'p') pawnCount += 1;
         if (r === startRow && !p) emptySpots.push({ r, c });

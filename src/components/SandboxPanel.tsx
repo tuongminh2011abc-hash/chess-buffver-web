@@ -19,6 +19,7 @@ interface SandboxPanelProps {
   onTriggerEvent: (eventId?: EventId) => void;
   onApplyEventNow: (eventId: EventId) => void;
   onClearEvents: () => void;
+  playedEventIds?: EventId[];
   onExitSandbox: () => void;
 }
 
@@ -54,6 +55,7 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   onTriggerEvent,
   onApplyEventNow,
   onClearEvents,
+  playedEventIds = [],
   onExitSandbox,
 }) => {
   const [buffTargetColor, setBuffTargetColor] = useState<Color>(currentTurn);
@@ -210,40 +212,52 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
         </div>
 
         <div className="sandbox-buff-list" style={{ maxHeight: 220 }}>
-          {ALL_EVENTS.map((ev) => (
-            <div
-              key={ev.id}
-              className="sandbox-buff-item"
-              style={{ cursor: 'default' }}
-              title={ev.description}
-            >
-              <span className="sandbox-buff-icon">{ev.icon}</span>
-              <span className="sandbox-buff-info">
-                <span className="sandbox-buff-name">{ev.name}</span>
-                <span className="sandbox-buff-desc">{ev.shortDesc}</span>
-              </span>
-              <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="sandbox-mini-btn"
-                  style={{ padding: '3px 6px', fontSize: 10.5 }}
-                  onClick={() => onTriggerEvent(ev.id)}
-                  title="Hiện thông báo 3s + quay hòm CS2 trúng Event này"
-                >
-                  🎰
-                </button>
-                <button
-                  type="button"
-                  className="sandbox-mini-btn"
-                  style={{ padding: '3px 7px', fontSize: 10.5, borderColor: '#facc15', color: '#fde047' }}
-                  onClick={() => onApplyEventNow(ev.id)}
-                  title="Áp dụng ngay Event này không cần chờ quay"
-                >
-                  Chạy
-                </button>
-              </span>
-            </div>
-          ))}
+          {ALL_EVENTS.map((ev) => {
+            const alreadyPlayed = playedEventIds.includes(ev.id);
+            return (
+              <div
+                key={ev.id}
+                className="sandbox-buff-item"
+                style={{ cursor: 'default', opacity: alreadyPlayed ? 0.55 : 1 }}
+                title={alreadyPlayed ? `${ev.description} (Đã ra trong ván này)` : ev.description}
+              >
+                <span className="sandbox-buff-icon">{ev.icon}</span>
+                <span className="sandbox-buff-info">
+                  <span className="sandbox-buff-name">
+                    {ev.name}
+                    {alreadyPlayed && (
+                      <span style={{ marginLeft: 6, fontSize: 10, color: '#9ca3af', fontWeight: 600 }}>
+                        (Đã ra)
+                      </span>
+                    )}
+                  </span>
+                  <span className="sandbox-buff-desc">{ev.shortDesc}</span>
+                </span>
+                <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="sandbox-mini-btn"
+                    style={{ padding: '3px 6px', fontSize: 10.5 }}
+                    disabled={alreadyPlayed}
+                    onClick={() => onTriggerEvent(ev.id)}
+                    title={alreadyPlayed ? 'Event này đã ra (mỗi event chỉ ra 1 lần)' : 'Hiện thông báo 3s + quay hòm CS2 trúng Event này'}
+                  >
+                    🎰
+                  </button>
+                  <button
+                    type="button"
+                    className="sandbox-mini-btn"
+                    style={{ padding: '3px 7px', fontSize: 10.5, borderColor: alreadyPlayed ? '#4b5563' : '#facc15', color: alreadyPlayed ? '#9ca3af' : '#fde047' }}
+                    disabled={alreadyPlayed}
+                    onClick={() => onApplyEventNow(ev.id)}
+                    title={alreadyPlayed ? 'Event này đã ra (mỗi event chỉ ra 1 lần)' : 'Áp dụng ngay Event này không cần chờ quay'}
+                  >
+                    {alreadyPlayed ? 'Đã ra' : 'Chạy'}
+                  </button>
+                </span>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

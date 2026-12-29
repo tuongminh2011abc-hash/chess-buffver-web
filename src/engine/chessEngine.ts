@@ -1899,7 +1899,8 @@ export function executePawnRetreatAssign(
     }
   }
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
-  const label = pawnPositions.map(posToAlgebraic).join(', ');
+  const size = getBoardSize(state.board);
+  const label = pawnPositions.map((p) => posToAlgebraic(p, size)).join(', ');
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
@@ -1954,12 +1955,13 @@ export function executePawnSidestep(
   nextBoard[to.r][to.c] = nextBoard[from.r][from.c];
   nextBoard[from.r][from.c] = null;
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[${posToAlgebraic(from)}→${posToAlgebraic(to)}]`,
+    `[${posToAlgebraic(from, size)}→${posToAlgebraic(to, size)}]`,
     'Bước Nhảy Tốt',
     true,
     null,
@@ -1975,12 +1977,13 @@ export function executePawnRevive(
   const nextBoard = cloneBoard(state.board);
   nextBoard[to.r][to.c] = { id: nextId(state.turn), type: 'p', color: state.turn };
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[Hồi sinh ${posToAlgebraic(to)}]`,
+    `[Hồi sinh ${posToAlgebraic(to, size)}]`,
     'Hồi Sinh Tốt',
     true,
     null,
@@ -2002,12 +2005,13 @@ export function executeSwapAllies(
   nextBoard[pos2.r][pos2.c] = p1;
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
   const def = BUFF_CATALOG[defId];
+  const size = getBoardSize(state.board);
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[Đổi ${posToAlgebraic(pos1)}↔${posToAlgebraic(pos2)}]`,
+    `[Đổi ${posToAlgebraic(pos1, size)}↔${posToAlgebraic(pos2, size)}]`,
     def.name,
     def.costsTurn ?? true,
     null,
@@ -2062,7 +2066,7 @@ export function executePieceStep(
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[${posToAlgebraic(from)}→${posToAlgebraic(to)}]`,
+    `[${posToAlgebraic(from, size)}→${posToAlgebraic(to, size)}]`,
     def.name,
     turnCost,
     null,
@@ -2094,12 +2098,13 @@ export function executeKnightDoubleJump(
     nextCapturedBy[state.turn].push(captured.type);
   }
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     nextCapturedBy,
-    `[Mã ${posToAlgebraic(from)}→${posToAlgebraic(mid)}→${posToAlgebraic(to)}]`,
+    `[Mã ${posToAlgebraic(from, size)}→${posToAlgebraic(mid, size)}→${posToAlgebraic(to, size)}]`,
     BUFF_CATALOG.knight_double_jump.name,
     true,
     captured,
@@ -2132,12 +2137,13 @@ export function executeRookCastleAny(
   }
 
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[Nhập thành ${posToAlgebraic(kingPos)}↔${posToAlgebraic(rookPos)}]`,
+    `[Nhập thành ${posToAlgebraic(kingPos, size)}↔${posToAlgebraic(rookPos, size)}]`,
     BUFF_CATALOG.rook_castle_any.name,
     true,
     null,
@@ -2167,12 +2173,13 @@ export function executeRookRampage(
   nextCapturedBy[state.turn].push(captured.type);
 
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     nextCapturedBy,
-    `[Càn Quét x${posToAlgebraic(targetPos)}]`,
+    `[Càn Quét x${posToAlgebraic(targetPos, size)}]`,
     BUFF_CATALOG.rook_rampage.name,
     true,
     captured,
@@ -2267,12 +2274,13 @@ export function executeFreezeEnemy(
   const nextBoard = cloneBoard(state.board);
   nextBoard[target.r][target.c] = { ...p, frozenForTurns: 1 };
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   return finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[Đóng băng ${posToAlgebraic(target)}]`,
+    `[Đóng băng ${posToAlgebraic(target, size)}]`,
     'Đóng Băng',
     true
   );
@@ -2296,12 +2304,13 @@ export function executeSnipeOrMeteor(
     nextCapturedBy[state.turn].push(captured.type);
   }
   const name = BUFF_CATALOG[defId].name;
+  const size = getBoardSize(state.board);
   const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     nextCapturedBy,
-    `[${name} x${posToAlgebraic(target)}]`,
+    `[${name} x${posToAlgebraic(target, size)}]`,
     name,
     true,
     captured,
@@ -2341,12 +2350,13 @@ export function executeInstantPromote(
     ...prevUses,
     [state.turn]: prevUses[state.turn] + 1,
   };
+  const size = getBoardSize(state.board);
   const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[${posToAlgebraic(target)}=Q!]`,
+    `[${posToAlgebraic(target, size)}=Q!]`,
     'Phong Hậu Tức Thì',
     true,
     null,
@@ -2410,12 +2420,13 @@ export function executeCelestialJudgment(
 ): GameState {
   const nextBoard = cloneBoard(state.board);
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
+  const size = getBoardSize(state.board);
   const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
     state.capturedBy,
-    `[Thiên Phạt ${posToAlgebraic(target)}]`,
+    `[Thiên Phạt ${posToAlgebraic(target, size)}]`,
     'Thiên Phạt',
     true,
     null,
