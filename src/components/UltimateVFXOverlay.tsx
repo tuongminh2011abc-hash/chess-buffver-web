@@ -485,7 +485,8 @@ const CannonStrikeVFX: React.FC<{
   const [impacted, setImpacted] = useState(false);
   const handleImpact = React.useCallback(() => setImpacted(true), []);
   const target = toBoardPercent(targetPos, flipped, boardRows, boardCols);
-  const cellPct = 100 / boardCols;
+  const cellPctX = 100 / boardCols;
+  const cellPctY = 100 / boardRows;
   const targetPx = boardRect
     ? {
         x: boardRect.left + (boardRect.width * target.x) / 100,
@@ -500,8 +501,8 @@ const CannonStrikeVFX: React.FC<{
         style={{
           left: `${target.x}%`,
           top: `${target.y}%`,
-          width: `${cellPct * 3.1}%`,
-          height: `${cellPct * 3.1}%`,
+          width: `${cellPctX * 3.1}%`,
+          height: `${cellPctY * 3.1}%`,
           transform: 'translate(-50%, -50%)',
         }}
         className="vfx-abs-center"
@@ -679,9 +680,9 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
             <div
               style={{
                 left: `${center.x}%`,
-                top: `${center.y + 2.5}%`,
-                width: '39%',
-                height: '39%',
+                top: `${center.y + (20 / boardRows)}%`,
+                width: `${(3.12 * 100) / boardCols}%`,
+                height: `${(3.12 * 100) / boardRows}%`,
                 transform: 'translate(-50%, -50%) perspective(420px) rotateX(60deg)',
               }}
               className="vfx-abs-center"
@@ -722,8 +723,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                 style={{
                   left: `${sac.x}%`,
                   top: `${sac.y}%`,
-                  width: '13%',
-                  height: '13%',
+                  width: `${(1.04 * 100) / boardCols}%`,
+                  height: `${(1.04 * 100) / boardRows}%`,
                   transform: 'translate(-50%, -50%)',
                 }}
                 className="vfx-abs-center"
@@ -751,8 +752,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
               style={{
                 left: `${center.x}%`,
                 top: `${center.y}%`,
-                width: '16%',
-                height: '16%',
+                width: `${(1.28 * 100) / boardCols}%`,
+                height: `${(1.28 * 100) / boardRows}%`,
                 transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"
@@ -806,8 +807,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
                     style={{
                       left: `${target.x}%`,
                       top: `${target.y}%`,
-                      width: '40%',
-                      height: '40%',
+                      width: `${(3.2 * 100) / boardCols}%`,
+                      height: `${(3.2 * 100) / boardRows}%`,
                       transform: 'translate(-50%, -50%)',
                     }}
                     className="vfx-abs-center"
@@ -925,13 +926,25 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
               />
             </svg>
             <div
-              style={{ left: `${from.x}%`, top: `${from.y}%`, width: '18%', height: '18%', transform: 'translate(-50%, -50%)' }}
+              style={{
+                left: `${from.x}%`,
+                top: `${from.y}%`,
+                width: `${(1.44 * 100) / boardCols}%`,
+                height: `${(1.44 * 100) / boardRows}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
               className="vfx-abs-center"
             >
               <div className="vfx-immortal-ring vfx-promote-burst" />
             </div>
             <div
-              style={{ left: `${to.x}%`, top: `${to.y}%`, width: '24%', height: '24%', transform: 'translate(-50%, -50%)' }}
+              style={{
+                left: `${to.x}%`,
+                top: `${to.y}%`,
+                width: `${(1.92 * 100) / boardCols}%`,
+                height: `${(1.92 * 100) / boardRows}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
               className="vfx-abs-center"
             >
               <svg viewBox="0 0 140 140" className="vfx-svg-full vfx-magic-circle-3x3" style={{ filter: 'drop-shadow(0 0 12px #22d3ee)' }}>
@@ -970,8 +983,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
             style={{
               left: `${q.x}%`,
               top: `${q.y}%`,
-              width: '38%',
-              height: '38%',
+              width: `${(3.04 * 100) / boardCols}%`,
+              height: `${(3.04 * 100) / boardRows}%`,
               transform: 'translate(-50%, -50%)',
             }}
             className="vfx-abs-center"
@@ -1016,8 +1029,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
             style={{
               left: `${t.x}%`,
               top: `${t.y}%`,
-              width: '32%',
-              height: '32%',
+              width: `${(2.56 * 100) / boardCols}%`,
+              height: `${(2.56 * 100) / boardRows}%`,
               transform: 'translate(-50%, -50%)',
             }}
             className="vfx-abs-center"
@@ -1067,8 +1080,8 @@ export const UltimateVFXOverlay: React.FC<UltimateVFXOverlayProps> = React.memo(
               style={{
                 left: `${t.x}%`,
                 top: `${t.y}%`,
-                width: '38%',
-                height: '38%',
+                width: `${(3.04 * 100) / boardCols}%`,
+                height: `${(3.04 * 100) / boardRows}%`,
                 transform: 'translate(-50%, -50%)',
               }}
               className="vfx-abs-center"

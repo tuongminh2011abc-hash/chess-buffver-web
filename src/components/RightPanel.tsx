@@ -646,6 +646,56 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
             </div>
           )}
 
+          {game.banishedPieces && game.banishedPieces.length > 0 && (
+            <div
+              className="variant-banner info"
+              style={{
+                borderColor: '#a855f7',
+                background: 'rgba(168, 85, 247, 0.16)',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 4,
+              }}
+            >
+              <span>
+                🌀 <strong>Phong Ấn Hư Không</strong> — Quân đang bị trục xuất:
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {game.banishedPieces.map((entry, idx) => {
+                  const icon =
+                    entry.piece.type === 'k'
+                      ? '♚'
+                      : entry.piece.type === 'q'
+                      ? '♛'
+                      : entry.piece.type === 'r'
+                      ? '♜'
+                      : entry.piece.type === 'b'
+                      ? '♝'
+                      : entry.piece.type === 'n'
+                      ? '♞'
+                      : '♟';
+                  const ownerLabel = entry.owner === 'w' ? 'Trắng' : 'Đen';
+                  return (
+                    <span
+                      key={`${entry.piece.id}-${idx}`}
+                      style={{
+                        background: 'rgba(0,0,0,0.35)',
+                        border: '1px solid rgba(168, 85, 247, 0.55)',
+                        borderRadius: 6,
+                        padding: '2px 8px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: '#f3e8ff',
+                      }}
+                    >
+                      {icon} {ownerLabel} · còn {entry.turnsLeft} lượt
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* DUAL BUFF TRAYS */}
           <div className="buff-tray">
             <div className="buff-tray-header">

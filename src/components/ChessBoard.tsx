@@ -630,6 +630,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 style={{
                   left: `${(col + 0.5) * (100 / boardCols)}%`,
                   top: `${(rowIdx + 0.5) * (100 / boardRows)}%`,
+                  width: `${300 / boardCols}%`,
+                  height: `${300 / boardRows}%`,
                 }}
               >
                 <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
@@ -701,7 +703,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 <div
                   key={`kaura-${p.color}-${r}-${c}`}
                   className={`vfx-frenzy-3x3-follow ${hasEnemyInside ? 'ready' : 'dim'}`}
-                  style={{ left: `${(col + 0.5) * (100 / boardCols)}%`, top: `${(rowIdx + 0.5) * (100 / boardRows)}%` }}
+                  style={{
+                    left: `${(col + 0.5) * (100 / boardCols)}%`,
+                    top: `${(rowIdx + 0.5) * (100 / boardRows)}%`,
+                    width: `${300 / boardCols}%`,
+                    height: `${300 / boardRows}%`,
+                  }}
                 >
                   <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
                     <rect
@@ -740,7 +747,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 <div
                   key={`pguard-${p.color}-${r}-${c}`}
                   className={`vfx-frenzy-3x3-follow ${hasPawnInside ? 'ready' : 'dim'}`}
-                  style={{ left: `${(col + 0.5) * (100 / boardCols)}%`, top: `${(rowIdx + 0.5) * (100 / boardRows)}%` }}
+                  style={{
+                    left: `${(col + 0.5) * (100 / boardCols)}%`,
+                    top: `${(rowIdx + 0.5) * (100 / boardRows)}%`,
+                    width: `${300 / boardCols}%`,
+                    height: `${300 / boardRows}%`,
+                  }}
                 >
                   <svg viewBox="0 0 120 120" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
                     <rect
@@ -774,26 +786,26 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 links.push(
                   <g key={`prally-${p.color}-${r}-${c}`}>
                     <line
-                      x1={(col + 0.5) * (100 / boardCols)}
-                      y1={(rowIdx + 0.5) * (100 / boardRows)}
-                      x2={(c2 + 0.5) * (100 / boardCols)}
-                      y2={(rowIdx + 0.5) * (100 / boardRows)}
+                      x1={(col + 0.5) * 12.5}
+                      y1={(rowIdx + 0.5) * 12.5}
+                      x2={(c2 + 0.5) * 12.5}
+                      y2={(rowIdx + 0.5) * 12.5}
                       stroke="rgba(245, 158, 11, 0.35)"
                       strokeWidth="2.8"
                       strokeLinecap="round"
                     />
                     <line
-                      x1={(col + 0.5) * (100 / boardCols)}
-                      y1={(rowIdx + 0.5) * (100 / boardRows)}
-                      x2={(c2 + 0.5) * (100 / boardCols)}
-                      y2={(rowIdx + 0.5) * (100 / boardRows)}
+                      x1={(col + 0.5) * 12.5}
+                      y1={(rowIdx + 0.5) * 12.5}
+                      x2={(c2 + 0.5) * 12.5}
+                      y2={(rowIdx + 0.5) * 12.5}
                       stroke="#fbbf24"
                       strokeWidth="1.2"
                       strokeDasharray="4 2"
                       className="vfx-tether-line"
                     />
-                    <circle cx={(col + 0.5) * (100 / boardCols)} cy={(rowIdx + 0.5) * (100 / boardRows)} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
-                    <circle cx={(c2 + 0.5) * (100 / boardCols)} cy={(rowIdx + 0.5) * (100 / boardRows)} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
+                    <circle cx={(col + 0.5) * 12.5} cy={(rowIdx + 0.5) * 12.5} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
+                    <circle cx={(c2 + 0.5) * 12.5} cy={(rowIdx + 0.5) * 12.5} r="4.2" fill="none" stroke="#f59e0b" strokeWidth="0.9" opacity="0.85" />
                   </g>
                 );
               }
@@ -823,10 +835,10 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
                 nc += dc;
               }
               if (clear) {
-                const ax = ((flipped ? boardCols - 1 - a.c : a.c) + 0.5) * (100 / boardCols);
-                const ay = ((flipped ? boardRows - 1 - a.r : a.r) + 0.5) * (100 / boardRows);
-                const bx = ((flipped ? boardCols - 1 - b.c : b.c) + 0.5) * (100 / boardCols);
-                const by = ((flipped ? boardRows - 1 - b.r : b.r) + 0.5) * (100 / boardRows);
+                const ax = ((flipped ? boardCols - 1 - a.c : a.c) + 0.5) * 12.5;
+                const ay = ((flipped ? boardRows - 1 - a.r : a.r) + 0.5) * 12.5;
+                const bx = ((flipped ? boardCols - 1 - b.c : b.c) + 0.5) * 12.5;
+                const by = ((flipped ? boardRows - 1 - b.r : b.r) + 0.5) * 12.5;
                 links.push(
                   <g key={`rsnipe-${side}-${i}-${j}`}>
                     <line
@@ -862,8 +874,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = React.memo(({
             {auras}
             {links.length > 0 && (
               <svg
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
+                viewBox={`0 0 ${boardCols * 12.5} ${boardRows * 12.5}`}
                 style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 13 }}
               >
                 {links}

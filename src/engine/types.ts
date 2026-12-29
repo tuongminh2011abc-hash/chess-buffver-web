@@ -346,7 +346,12 @@ export interface GameState {
   extraTurnPending: boolean;
   extraTurnNoCapture: boolean;
   instantPromoteUses?: { w: number; b: number };
-  banishedPieces?: { piece: Piece; owner: Color; turnsLeft: number }[];
+  banishedPieces?: {
+    piece: Piece;
+    owner: Color;
+    turnsLeft: number;
+    originalSquareColor?: 'light' | 'dark';
+  }[];
   sanctifiedSquares?: { r: number; c: number; owner: Color; pliesLeft?: number }[];
   burningZones?: BurningZoneSquare[];
   heroAscensionPending?: HeroAscensionPending | null;

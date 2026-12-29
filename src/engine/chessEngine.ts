@@ -1448,23 +1448,36 @@ export function executeMove(
           for (let c = 0; c < rowCols; c++) if (!nextBoard[row][c]) res.push({ r: row, c });
           return res;
         };
+        const requiredColor =
+          entry.piece.type === 'b' && entry.originalSquareColor
+            ? entry.originalSquareColor
+            : null;
+        const filterByBishopColor = (arr: Pos[]) => {
+          if (!requiredColor) return arr;
+          const matching = arr.filter(
+            (pos) => getFusionSquareColor(pos.r, pos.c) === requiredColor
+          );
+          return matching;
+        };
         let spot: Pos | null = null;
-        const row1Spots = emptyInRow(r1);
+        const row1Spots = filterByBishopColor(emptyInRow(r1));
         if (row1Spots.length > 0) spot = pickRandom(row1Spots);
         else {
-          const row2Spots = emptyInRow(r2);
+          const row2Spots = filterByBishopColor(emptyInRow(r2));
           if (row2Spots.length > 0) spot = pickRandom(row2Spots);
           else {
-            const row3Safe = emptyInRow(r3).filter(
-              (pos) =>
-                !isSquareAttacked(nextBoard, pos, opp, {
-                  castling,
-                  enPassant,
-                  buffs: nextBuffs,
-                  pawnForwardCaptureActive: false,
-                  pawnSprintActive: nextPawnSprintActive,
-                  turn: nextTurn,
-                })
+            const row3Safe = filterByBishopColor(
+              emptyInRow(r3).filter(
+                (pos) =>
+                  !isSquareAttacked(nextBoard, pos, opp, {
+                    castling,
+                    enPassant,
+                    buffs: nextBuffs,
+                    pawnForwardCaptureActive: false,
+                    pawnSprintActive: nextPawnSprintActive,
+                    turn: nextTurn,
+                  })
+              )
             );
             if (row3Safe.length > 0) spot = pickRandom(row3Safe);
             else {
@@ -1473,7 +1486,9 @@ export function executeMove(
               for (let r = 0; r < size; r++) {
                 for (let c = 0; c < boardCols; c++) if (!nextBoard[r][c]) allEmpty.push({ r, c });
               }
-              if (allEmpty.length > 0) spot = pickRandom(allEmpty);
+              const colorFilteredAll = filterByBishopColor(allEmpty);
+              if (colorFilteredAll.length > 0) spot = pickRandom(colorFilteredAll);
+              else if (allEmpty.length > 0) spot = pickRandom(allEmpty);
             }
           }
         }
@@ -2099,7 +2114,70 @@ export function executeKnightDoubleJump(
   }
   const nextBuffs = consumeBuffInstance(state, state.turn, instanceId);
   const size = getBoardSize(state.board);
-  return finalizeActiveTurnBuff(
+  const attacker = state.turn;
+  const defender = opposite(attacker);
+
+  const nextGroupProgress = {
+    w: {
+      common: [...(state.groupProgress?.w.common ?? [])],
+      uncommon: [...(state.groupProgress?.w.uncommon ?? [])],
+      rare: [...(state.groupProgress?.w.rare ?? [])],
+      ultimate: [...(state.groupProgress?.w.ultimate ?? [])],
+      special: [...(state.groupProgress?.w.special ?? [])],
+    },
+    b: {
+      common: [...(state.groupProgress?.b.common ?? [])],
+      uncommon: [...(state.groupProgress?.b.uncommon ?? [])],
+      rare: [...(state.groupProgress?.b.rare ?? [])],
+      ultimate: [...(state.groupProgress?.b.ultimate ?? [])],
+      special: [...(state.groupProgress?.b.special ?? [])],
+    },
+  };
+  const draftsQueue: NonNullable<GameState['pendingBuffQueue']> = [];
+  if (captured && captured.type !== 'k' && countPieces(nextBoard, defender) > 0) {
+    const capKey = captured.type as CapturePieceKey;
+    const tiers: BuffTier[] = ['common', 'uncommon', 'rare', 'ultimate'];
+    for (const tier of tiers) {
+      const cfg = state.settings.tierConfig[tier];
+      if (!cfg.enabled || cfg.max <= 0) continue;
+      const groups = getEffectiveTierConditionGroups(cfg, state.kingCaptured[attacker]);
+      if (groups.length === 0) continue;
+
+      const gProg = nextGroupProgress[attacker][tier];
+      while (gProg.length < groups.length) gProg.push(0);
+
+      let updated = false;
+      groups.forEach((g, idx) => {
+        if (g.count > 0 && g.pieces.includes(capKey)) {
+          gProg[idx] += 1;
+          updated = true;
+        }
+      });
+      if (!updated) continue;
+
+      const hasPositiveGroup = groups.some((g) => g.count > 0 && g.pieces.length > 0);
+      const satisfied =
+        hasPositiveGroup &&
+        groups.every((g, idx) => g.count <= 0 || gProg[idx] >= g.count);
+
+      if (satisfied) {
+        groups.forEach((g, idx) => {
+          gProg[idx] = Math.max(0, gProg[idx] - g.count);
+        });
+        const choices = getThreeRandomBuffsForTier(tier, nextBuffs[attacker]);
+        if (choices.length > 0) {
+          draftsQueue.push({
+            color: attacker,
+            tier,
+            choices,
+            selectedNewBuff: null,
+          });
+        }
+      }
+    }
+  }
+
+  const res = finalizeActiveTurnBuff(
     state,
     nextBoard,
     nextBuffs,
@@ -2110,6 +2188,12 @@ export function executeKnightDoubleJump(
     captured,
     { from, to }
   );
+  return {
+    ...res,
+    groupProgress: nextGroupProgress,
+    pendingBuffDraft: draftsQueue[0] ?? null,
+    pendingBuffQueue: draftsQueue.slice(1),
+  };
 }
 
 export function executeRookCastleAny(
@@ -2381,11 +2465,21 @@ export function executeVoidBanish(
 ): GameState {
   const nextBoard = cloneBoard(state.board);
   const enemy = opposite(state.turn);
-  const newlyBanished: { piece: Piece; owner: Color; turnsLeft: number }[] = [];
+  const newlyBanished: {
+    piece: Piece;
+    owner: Color;
+    turnsLeft: number;
+    originalSquareColor?: 'light' | 'dark';
+  }[] = [];
   for (const t of targets) {
     const p = nextBoard[t.r][t.c];
     if (p) {
-      newlyBanished.push({ piece: p, owner: enemy, turnsLeft: 6 });
+      newlyBanished.push({
+        piece: p,
+        owner: enemy,
+        turnsLeft: 6,
+        originalSquareColor: getFusionSquareColor(t.r, t.c),
+      });
       nextBoard[t.r][t.c] = null;
     }
   }
