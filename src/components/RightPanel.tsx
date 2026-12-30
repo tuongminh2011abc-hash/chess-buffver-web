@@ -124,6 +124,9 @@ interface RightPanelProps {
   onSandboxTriggerEvent?: (eventId?: EventId) => void;
   onSandboxApplyEventNow?: (eventId: EventId) => void;
   onSandboxClearEvents?: () => void;
+  sandboxBotActive?: boolean;
+  onStartSandboxBot?: () => void;
+  onStopSandboxBot?: () => void;
   botConfig?: BotConfig;
   botThinking?: boolean;
   botLearnedGames?: number;
@@ -171,6 +174,9 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
   onSandboxTriggerEvent,
   onSandboxApplyEventNow,
   onSandboxClearEvents,
+  sandboxBotActive = false,
+  onStartSandboxBot,
+  onStopSandboxBot,
   botConfig,
   botThinking = false,
   botLearnedGames = 0,
@@ -448,11 +454,56 @@ export const RightPanel: React.FC<RightPanelProps> = React.memo(({
                 onClearEvents={onSandboxClearEvents}
                 playedEventIds={(game.eventHistory ?? []).map((e) => e.eventId)}
                 onExitSandbox={onToggleSandboxMode}
+                botActive={sandboxBotActive}
+                botElo={botConfig?.elo}
+                botColor={botConfig?.color}
+                botThinking={botThinking}
+                onChangeBotElo={onChangeBotElo}
+                onChangeBotColor={onChangeBotColor}
+                onStartSandboxBot={onStartSandboxBot}
+                onStopSandboxBot={onStopSandboxBot}
               />
             )}
         </div>
       ) : activeTab === 'play' ? (
         <>
+          {sandboxMode && sandboxBotActive && botConfig && (
+            <div
+              className="variant-banner info"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ fontSize: 12 }}>
+                {botThinking
+                  ? `🤖 Bot ${botConfig.elo} Elo đang suy nghĩ...`
+                  : `🤖 Bot ${botConfig.elo} Elo đang bật (${botConfig.color === 'b' ? 'Đen' : 'Trắng'})`}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="sandbox-mini-btn"
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                  onClick={() => onChangeTab('edit')}
+                >
+                  🧪 Sửa
+                </button>
+                {onStopSandboxBot && (
+                  <button
+                    type="button"
+                    className="sandbox-mini-btn"
+                    style={{ padding: '3px 8px', fontSize: 11, borderColor: '#ef4444', color: '#fca5a5' }}
+                    onClick={onStopSandboxBot}
+                  >
+                    ⏹️ Dừng Bot
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {onlineSession && (
             <div
               className="variant-banner info"

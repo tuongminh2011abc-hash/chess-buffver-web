@@ -108,6 +108,7 @@ export function App() {
   const [flipped, setFlipped] = useState(false);
   const [activeNav, setActiveNav] = useState('play');
   const [sandboxMode, setSandboxMode] = useState(false);
+  const [sandboxBotActive, setSandboxBotActive] = useState(false);
   const [sandboxTool, setSandboxTool] = useState<SandboxTool>('play');
   const [activeTab, setActiveTab] = useState<'play' | 'setup' | 'edit' | 'rules'>('play');
   const [cannonTargeting, setCannonTargeting] = useState(false);
@@ -164,6 +165,7 @@ export function App() {
     color: 'b',
     elo: DEFAULT_BOT_ELO,
   });
+  const isBotActive = !onlineSession && botConfig.enabled && (!sandboxMode || sandboxBotActive);
   const [botThinking, setBotThinking] = useState(false);
   const botUsedBuffsRef = useRef<Set<BuffId>>(new Set());
   const botOutcomeRecordedRef = useRef(false);
@@ -558,9 +560,7 @@ export function App() {
   // Bot automatically handles its own Buff Draft (guaranteed 1-step resolution)
   useEffect(() => {
     if (
-      !botConfig.enabled ||
-      onlineSession ||
-      sandboxMode ||
+      !isBotActive ||
       game.status !== 'playing' ||
       !game.pendingBuffDraft ||
       game.pendingBuffDraft.color !== botConfig.color
@@ -594,11 +594,9 @@ export function App() {
     }, 350);
     return () => clearTimeout(timer);
   }, [
-    botConfig.enabled,
+    isBotActive,
     botConfig.color,
     botConfig.elo,
-    onlineSession,
-    sandboxMode,
     game.status,
     game.pendingBuffDraft,
   ]);
@@ -735,9 +733,7 @@ export function App() {
   // Bot automatically plays its turn (Hybrid: lightweight Skill AI + Stockfish WASM + fallback)
   useEffect(() => {
     if (
-      !botConfig.enabled ||
-      onlineSession ||
-      sandboxMode ||
+      !isBotActive ||
       !matchStarted ||
       countdownNum !== null ||
       activeUltimateAnim ||
@@ -781,9 +777,8 @@ export function App() {
       clearTimeout(timer);
     };
   }, [
+    isBotActive,
     botConfig,
-    onlineSession,
-    sandboxMode,
     countdownNum,
     matchStarted,
     activeUltimateAnim,
@@ -1296,7 +1291,7 @@ export function App() {
       }
       return;
     }
-    if (botConfig.enabled && !sandboxMode && game.turn === botConfig.color) {
+    if (isBotActive && game.turn === botConfig.color) {
       triggerToast('🤖 Đang tới lượt Bot!');
       return;
     }
@@ -1600,7 +1595,7 @@ export function App() {
         }
         return;
       }
-    } else if (!sandboxMode && botConfig.enabled && matchStarted && game.turn === botConfig.color) {
+    } else if (isBotActive && matchStarted && game.turn === botConfig.color) {
       const humanColor = opposite(botConfig.color);
       if (
         appSettings.premoveEnabled &&
@@ -1655,7 +1650,7 @@ export function App() {
         return;
       }
     }
-    if (botConfig.enabled && !sandboxMode && game.turn === botConfig.color) {
+    if (isBotActive && game.turn === botConfig.color) {
       triggerToast('🤖 Đang tới lượt Bot!');
       return;
     }
@@ -1708,6 +1703,9 @@ export function App() {
       setSandboxTool('play');
       setSelectedSquare(null);
       setActiveBuffTarget(null);
+      setSandboxBotActive(false);
+      stockfishClient.stop();
+      setBotThinking(false);
       if (next) {
         setActiveTab('edit');
         setMatchStarted(true);
@@ -1731,7 +1729,30 @@ export function App() {
     setActiveBuffTarget(null);
   };
 
+  const handleStartSandboxBot = () => {
+    setSandboxTool('play');
+    setSelectedSquare(null);
+    setActiveBuffTarget(null);
+    setBotConfig((prev) => ({ ...prev, enabled: true }));
+    setGame((prev) => ({ ...prev, status: 'playing', result: null }));
+    setMatchStarted(true);
+    setCountdownNum(null);
+    setSandboxBotActive(true);
+    setActiveTab('play');
+    triggerToast(`🤖 Đã bắt đầu đấu Bot (${botConfig.elo} Elo) trong Chế độ Test!`);
+  };
+
+  const handleStopSandboxBot = () => {
+    stockfishClient.stop();
+    setBotThinking(false);
+    setSandboxBotActive(false);
+    triggerToast('⏹️ Đã dừng Bot trong Chế độ Test.');
+  };
+
   const handleSandboxClearBoard = () => {
+    stockfishClient.stop();
+    setBotThinking(false);
+    setSandboxBotActive(false);
     setGame((prev) => ({
       ...prev,
       board: Array.from({ length: 8 }, () => Array(8).fill(null)),
@@ -1751,6 +1772,9 @@ export function App() {
   };
 
   const handleSandboxKingsOnly = () => {
+    stockfishClient.stop();
+    setBotThinking(false);
+    setSandboxBotActive(false);
     const empty = Array.from({ length: 8 }, () => Array(8).fill(null));
     empty[7][4] = { id: `sb_wk_${Date.now()}`, type: 'k', color: 'w' };
     empty[0][4] = { id: `sb_bk_${Date.now()}`, type: 'k', color: 'b' };
@@ -2014,7 +2038,7 @@ export function App() {
       ? onlineSession.hostColor === color
         ? `${onlineSession.hostName} (${color === 'w' ? 'Trắng' : 'Đen'})`
         : `${onlineSession.guestName ?? 'Đang chờ...'} (${color === 'w' ? 'Trắng' : 'Đen'})`
-      : !onlineSession && !sandboxMode && botConfig.enabled && color === botConfig.color
+      : isBotActive && color === botConfig.color
       ? `🤖 Bot ${botConfig.elo} (${getEloLabel(botConfig.elo)})`
       : color === 'w'
       ? 'Người chơi 1 (Trắng)'
@@ -2023,7 +2047,7 @@ export function App() {
     const isChoosingBuff =
       game.status === 'playing' &&
       ((!!onlineSession && game.pendingBuffDraft?.color === color) ||
-        (botConfig.enabled && !onlineSession && !sandboxMode && game.pendingBuffDraft?.color === color));
+        (isBotActive && game.pendingBuffDraft?.color === color));
 
     return (
       <PlayerBar
@@ -2282,7 +2306,7 @@ export function App() {
               canClickCannon={(color) => {
                 if (game.status !== 'playing' || game.turn !== color || viewIndex !== null) return false;
                 if (onlineSession && onlineSession.myColor !== color) return false;
-                if (botConfig.enabled && !sandboxMode && botConfig.color === color) return false;
+                if (isBotActive && botConfig.color === color) return false;
                 return true;
               }}
               onActivateCannon={() => {
@@ -2627,17 +2651,33 @@ export function App() {
           onStartOnlineMatch={handleStartOnlineMatch}
           sandboxMode={sandboxMode}
           sandboxTool={sandboxTool}
-          onSelectSandboxTool={setSandboxTool}
+          onSelectSandboxTool={(tool: SandboxTool) => {
+            setSandboxTool(tool);
+            if (tool !== 'play' && sandboxBotActive) {
+              stockfishClient.stop();
+              setBotThinking(false);
+              setSandboxBotActive(false);
+              triggerToast('⏸️ Đã tạm dừng Bot để chỉnh sửa bàn cờ.');
+            }
+          }}
           onToggleSandboxMode={handleToggleSandboxMode}
           onSandboxToggleTurn={handleSandboxToggleTurn}
           onSandboxClearBoard={handleSandboxClearBoard}
           onSandboxKingsOnly={handleSandboxKingsOnly}
-          onSandboxResetBoard={() => handleNewGame(selectedMinutes)}
+          onSandboxResetBoard={() => {
+            stockfishClient.stop();
+            setBotThinking(false);
+            setSandboxBotActive(false);
+            handleNewGame(selectedMinutes);
+          }}
           onSandboxGiveBuff={handleSandboxGiveBuff}
           onSandboxClearBuffs={handleSandboxClearBuffs}
           onSandboxTriggerEvent={handleSandboxTriggerEvent}
           onSandboxApplyEventNow={handleSandboxApplyEventNow}
           onSandboxClearEvents={handleSandboxClearEvents}
+          sandboxBotActive={sandboxBotActive}
+          onStartSandboxBot={handleStartSandboxBot}
+          onStopSandboxBot={handleStopSandboxBot}
           botConfig={botConfig}
           botThinking={botThinking}
           isMatchLocked={isMatchLocked}
@@ -2697,7 +2737,7 @@ export function App() {
       {!game.pendingEvent &&
         game.pendingBuffDraft &&
         (!onlineSession || game.pendingBuffDraft.color === onlineSession.myColor) &&
-        !(botConfig.enabled && !sandboxMode && game.pendingBuffDraft.color === botConfig.color) && (
+        !(isBotActive && game.pendingBuffDraft.color === botConfig.color) && (
         <BuffDraftModal
           draft={game.pendingBuffDraft}
           tierMax={game.settings.tierConfig[game.pendingBuffDraft.tier].max}

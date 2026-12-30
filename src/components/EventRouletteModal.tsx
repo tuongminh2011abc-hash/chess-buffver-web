@@ -185,7 +185,7 @@ export const EventRouletteModal: React.FC<EventRouletteModalProps> = ({
         <div className="event-announce-shell">
           <div className="event-roulette-badge">🎁 MỐC NƯỚC {pendingEvent.moveNumber}</div>
           <div className="event-announce-icon">⚡</div>
-          <h2 className="event-announce-title">CÓ SỰ KIỆN EVENT!</h2>
+          <h2 className="event-announce-title">CÓ SỰ KIỆN</h2>
           <p className="event-announce-sub">
             Chuẩn bị quay ngẫu nhiên Event cân bằng cho cả hai bên...
           </p>

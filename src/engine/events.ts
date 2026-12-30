@@ -171,7 +171,7 @@ export const EVENT_CATALOG: Record<EventId, EventDef> = {
     icon: '🎁',
     shortDesc: 'Cấp máu toàn bàn, mở thêm 4 hàng giữa & thả 10 hộp quà Anh Hùng',
     description:
-      'Mọi quân cờ trên bàn được cấp máu (Vua 50, Hậu 30, Xe 20, Mã/Tượng 15, Tốt 10). Mở thêm 4 hàng trống ở giữa bàn cờ và rải 10 hộp quà Anh Hùng ở 2 hàng chính giữa. Quân giữ hộp mất 2 máu khi đi, 1 máu khi đứng yên. Giữ đủ 4 hộp quà còn sống sẽ hi sinh 4 quân cầm quà để hồi sinh Anh Hùng (100 máu, 100 năng lượng, +5 NL/nước) ở ô trống an toàn bất kỳ!',
+      'Mọi quân cờ trên bàn được cấp máu (Vua 150, Hậu 70, Xe 50, Mã/Tượng 30, Tốt 15). Mở thêm 4 hàng trống ở giữa bàn cờ và rải 10 hộp quà Anh Hùng ở 2 hàng chính giữa. Quân giữ hộp mất 2 máu khi đi, 1 máu khi đứng yên. Giữ đủ 4 hộp quà còn sống sẽ hi sinh 4 quân cầm quà để hồi sinh Anh Hùng (100 máu, 100 năng lượng, +5 NL/nước) ở ô trống an toàn bất kỳ!',
   },
 };
 

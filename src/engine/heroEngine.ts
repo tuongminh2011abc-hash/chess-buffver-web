@@ -74,12 +74,12 @@ export const HERO_METEOR_SKILLS: HeroSkillDef[] = [
 ];
 
 const BASE_HP: Record<PieceType, number> = {
-  k: 50,
-  q: 30,
-  r: 20,
-  b: 15,
-  n: 15,
-  p: 10,
+  k: 150,
+  q: 70,
+  r: 50,
+  b: 30,
+  n: 30,
+  p: 15,
 };
 
 export function getBoardCols(board: Board): number {
